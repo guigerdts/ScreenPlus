@@ -12,3 +12,4 @@
 - [ ] Reactiva sin descarga bloquea camisas oscuras; el aviso es observable.
 - [ ] Aviso cuando el punto requerido queda por debajo del punto mínimo retenible.
 - [ ] Sin dependencias de Photoshop en `core`.
+- [ ] La regla `/4.5` queda marcada como SUPUESTO en el código y en el informe; la conversión usa 2,54 calculado, nunca una tabla fija.
