@@ -2,7 +2,7 @@
 
 **What to build:** Flujo vertical completo de Monotono: elegir técnica, configurar tinta y malla, previsualizar y exportar una Película PNG 1-bit positiva a 300 dpi.
 
-**Blocked by:** 01, 04, 07
+**Blocked by:** 04, 07, y una ruta de PNG 1-bit: 01 (exportación nativa verificada) o 16 (codificador puro de respaldo)
 
 **Status:** ready-for-agent
 
