@@ -1,0 +1,25 @@
+{
+  "id": "com.screenplus.spike.a.png1bit",
+  "name": "ScreenPlus Spike A - PNG 1-bit",
+  "version": "0.1.0",
+  "main": "index.html",
+  "manifestVersion": 5,
+  "host": {
+    "app": "PS",
+    "minVersion": "23.3.0"
+  },
+  "entrypoints": [
+    {
+      "type": "panel",
+      "id": "spikeA",
+      "label": { "default": "Spike A PNG" },
+      "minimumSize": { "width": 240, "height": 260 },
+      "preferredDockedSize": { "width": 300, "height": 460 },
+      "preferredFloatingSize": { "width": 300, "height": 460 }
+    }
+  ],
+  "requiredPermissions": {
+    "localFileSystem": "request",
+    "clipboard": "readAndWrite"
+  }
+}
