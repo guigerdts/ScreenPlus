@@ -82,6 +82,8 @@ No se crearon `src/ps/` ni `src/ui/`: el ticket 03 no las necesita. No se tocó 
 
 GGA pre-commit es `gentle-ai review validate --gate pre-commit`: devolvió `invalidated`, `allowed: false`, `delivery: unmanaged`, `action: repository-policy`, con la razón "review enforcement is enabled but no review authority governs this candidate, so delivery follows ordinary repository policy". **No** creó lineage, no congeló candidato, no ejecutó reviewers, no emitió aprobación y no bloqueó el commit: la decisión quedó bajo la política ordinaria del repo. No hay hook de git instalado; el gate se invocó a mano antes de cada commit.
 
+El cuarto commit (`341c6ba`, ticket 16, ADR 0009 y este informe) se evaluó con `risk: passive`, `review_due: false` y `changed_lines: 133`; el gate volvió a devolver `invalidated / unmanaged`.
+
 Esto es distinto de `gentle-ai review`: `review assess` es un preflight de riesgo de solo lectura (dio `medium`, `review_due_reason: under_budget` en los tres commits, tras declarar `.atl/` como untracked excluido con `--untracked-scope=exclude --expected-untracked-inventory=sha256:4425...`), y `review status`/`review start` son el ciclo nativo de autoridad. Como `review_due` fue `false`, no se inició ninguna revisión nativa ni hubo consentimiento que relayar.
 
 ## 7. Riesgos, bloqueos y contradicciones con ADRs
