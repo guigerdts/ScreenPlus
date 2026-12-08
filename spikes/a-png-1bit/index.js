@@ -1,10 +1,8 @@
 // EXENCIÓN DE SPIKE: sonda desechable fuera de src/; no se promueve a producto.
 // VERIFICADO: los entrypoints UXP usan require('photoshop') / require('uxp');
 // la regla "ES modules" de AGENTS.md rige src/, no estos plugins de prueba.
-// VERIFICADO: app.documents.add acepta width/height/resolution/mode/fill.
-// VERIFICADO: imaging.createImageDataFromBuffer(components:1, colorSpace:"Grayscale").
-// VERIFICADO: BitmapConversionType.HALFTHRESHOLD y BitmapConversionOptions.method/resolution.
-// SUPUESTO: HALFTHRESHOLD corresponde al umbral 50 % sin trama; se mide aquí.
+// SUPUESTO: la conversión a Bitmap con HALFTHRESHOLD es la causa probable del
+// error "NAPI API failure: Number expected"; se miden dos variantes desde el panel.
 const { app, core, action, imaging, constants } = require('photoshop');
 const { storage, entrypoints } = require('uxp');
 const fs = require('fs');
@@ -19,14 +17,58 @@ const WHITE = 255;
 
 const out = document.getElementById('out');
 let lines = [];
+let resultados = [];
 
-function log(text) {
-  lines.push(String(text));
+function log(texto) {
+  lines.push(String(texto));
   out.textContent = lines.join('\n');
 }
 
 function errorText(error) {
   return error && error.message ? error.message : String(error);
+}
+
+function stackText(error) {
+  if (!error || !error.stack) return 'sin stack';
+  return String(error.stack).split('\n').slice(0, 6).join(' | ');
+}
+
+function valorNumerico(nombre, valor) {
+  return `${nombre}: valor=${valor}, typeof=${typeof valor}, Number.isFinite=${Number.isFinite(valor)}`;
+}
+
+function valorSimple(nombre, valor) {
+  return `${nombre}: valor=${String(valor)}, typeof=${typeof valor}`;
+}
+
+async function paso(etiqueta, fn, detalles = []) {
+  const inicio = Date.now();
+  log(`→ ${etiqueta}`);
+  detalles.forEach((detalle) => log(`   ${detalle}`));
+  try {
+    const valor = await fn();
+    const ms = Date.now() - inicio;
+    resultados.push({ etiqueta, estado: 'OK', ms });
+    log(`[OK] ${etiqueta} (${ms} ms)`);
+    return { ok: true, valor };
+  } catch (error) {
+    const ms = Date.now() - inicio;
+    resultados.push({ etiqueta, estado: 'ERROR', mensaje: errorText(error) });
+    log(`[ERROR] ${etiqueta}: ${errorText(error)}`);
+    log(`   stack: ${stackText(error)}`);
+    return { ok: false, error };
+  }
+}
+
+function resumen() {
+  log('RESUMEN');
+  resultados.forEach((resultado, indice) => {
+    const detalle = resultado.mensaje ? ` — ${resultado.mensaje}` : '';
+    log(`${indice + 1}. ${resultado.etiqueta}: ${resultado.estado}${detalle}`);
+  });
+  const ok = resultados.filter((resultado) => resultado.estado === 'OK').length;
+  log(`Total: ${ok} OK, ${resultados.length - ok} ERROR`);
+  log('SPIKE PENDIENTE: pegar este texto en .scratch/screenplus-mvp/issues/01-spike-a-export-1bit-png.md');
 }
 
 // SUPUESTO: patrón conocido y determinista, diseñado para esta sonda.
@@ -78,14 +120,14 @@ function describePng(buffer) {
         widthPx: view.getUint32(start),
         heightPx: view.getUint32(start + 4),
         depth: view.getUint8(start + 8),
-        colorType: view.getUint8(start + 9)
+        colorType: view.getUint8(start + 9),
       };
     }
     if (type === 'pHYs' && length >= 9) {
       phys = {
         xPxPerM: view.getUint32(start),
         yPxPerM: view.getUint32(start + 4),
-        unit: view.getUint8(start + 8)
+        unit: view.getUint8(start + 8),
       };
     }
     offset = start + length + 4;
@@ -93,14 +135,11 @@ function describePng(buffer) {
   return JSON.stringify({ ihdr, phys });
 }
 
-// SUPUESTO: descriptor imageSize sin remuestreo; Context7 no devolvió su esquema.
-async function setResolutionFallback(doc) {
-  await action.batchPlay([{
-    _obj: 'imageSize',
-    resolution: { _unit: 'densityUnit', _value: TARGET_DPI },
-    _options: { dialogs: false }
-  }], {});
-  log(`Alternativa imageSize aplicada; resolución ahora=${app.activeDocument.resolution} dpi`);
+function convertirBitmap(doc, variante) {
+  if (variante === 'B') return doc.changeMode(constants.ChangeMode.BITMAP);
+  return doc.changeMode(constants.ChangeMode.BITMAP, {
+    method: constants.BitmapConversionType.HALFTHRESHOLD,
+  });
 }
 
 entrypoints.setup({
@@ -112,87 +151,146 @@ document.getElementById('copy').addEventListener('click', () => {
   navigator.clipboard.writeText(lines.join('\n'));
 });
 
-document.getElementById('run').addEventListener('click', async () => {
+document.getElementById('runA').addEventListener('click', () => ejecutar('A'));
+document.getElementById('runB').addEventListener('click', () => ejecutar('B'));
+
+async function ejecutar(variante) {
   lines = [];
+  resultados = [];
   out.textContent = '';
-  try {
-    const entry = await storage.localFileSystem.getFileForSaving('screenplus-spike-a.png');
-    const patternBuffer = buildPatternBuffer();
+  log(`Variante ${variante} — diagnóstico paso a paso`);
+  log(valorSimple('ChangeMode.BITMAP', constants.ChangeMode.BITMAP));
+  log(valorSimple('BitmapConversionType.HALFTHRESHOLD', constants.BitmapConversionType.HALFTHRESHOLD));
 
-    await core.executeAsModal(async () => {
-      const doc = await app.documents.add({
-        width: WIDTH_PX,
-        height: HEIGHT_PX,
-        resolution: TARGET_DPI,
-        mode: constants.NewDocumentMode.GRAYSCALE,
-        fill: constants.DocumentFill.WHITE
-      });
-      log(`Documento creado: ${doc.width}x${doc.height} px, ${doc.resolution} dpi, modo=${doc.mode}`);
-      if (doc.resolution !== TARGET_DPI) {
-        try {
-          await setResolutionFallback(doc);
-        } catch (error) {
-          log(`Aviso: imageSize sin remuestreo falló (${errorText(error)}).`);
-        }
-      }
-
-      const imageData = await imaging.createImageDataFromBuffer(patternBuffer, {
-        width: WIDTH_PX,
-        height: HEIGHT_PX,
-        components: GRAYSCALE_COMPONENTS,
-        chunky: false,
-        colorSpace: 'Grayscale',
-        colorProfile: 'Gray Gamma 2.2'
-      });
-      await imaging.putPixels({
-        documentID: doc.id,
-        layerID: doc.activeLayers[0].id,
-        imageData,
-        replace: true,
-        targetBounds: { left: 0, top: 0 },
-        commandName: 'ScreenPlus Spike A pattern'
-      });
-      log('Patrón escrito con imaging.putPixels.');
-
-      await doc.changeMode(constants.ChangeMode.BITMAP, {
-        method: constants.BitmapConversionType.HALFTHRESHOLD
-      });
-      log('Convertido a Bitmap con HALFTHRESHOLD (sin trama).');
-
-      await doc.saveAs.png(entry, {}, true);
-      log(`saveAs.png: OK -> ${entry.nativePath}`);
-
-      const reopened = await app.open(entry);
-      const result = await imaging.getPixels({
-        documentID: reopened.id,
-        sourceBounds: { left: 0, top: 0, width: WIDTH_PX, height: HEIGHT_PX },
-        componentSize: 8
-      });
-      // SUPUESTO: getData devuelve Uint8Array de 0/255 para Bitmap 1-bit.
-      const pixels = await result.imageData.getData({ chunky: true });
-      let mismatches = 0;
-      for (let i = 0; i < patternBuffer.length; i++) {
-        if (pixels[i] !== patternBuffer[i]) mismatches++;
-      }
-      log(`Píxeles distintos del patrón original: ${mismatches} de ${patternBuffer.length}`);
-    }, { commandName: 'ScreenPlus Spike A' });
-
-    const bytes = await entry.read({ format: storage.formats.binary });
-    log(`Metadatos PNG: ${describePng(bytes)}`);
-    log('Referencia: IHDR depth=1/colorType=0; pHYs ≈11811 px/m para 300 dpi (SUPUESTO).');
-
-    try {
-      const written = await fs.writeFile('plugin-data:/spike-a-fs.png', new Uint8Array(bytes));
-      const back = await fs.readFile('plugin-data:/spike-a-fs.png');
-      log(`fs.writeFile: OK, ${written} bytes, ${signature(back)}`);
-      log(`Metadatos fs.writeFile: ${describePng(back)}`);
-    } catch (error) {
-      log(`fs.writeFile: FALLÓ - ${errorText(error)}`);
-    }
-
-    log('EVIDENCIA: pegar este texto completo en .scratch/screenplus-mvp/issues/01-spike-a-export-1bit-png.md');
-  } catch (error) {
-    log(`ERROR: ${errorText(error)}`);
-    log('No se marca el spike como resuelto; se requiere evidencia manual.');
+  const seleccion = await paso('seleccionar archivo de salida', async () => {
+    return storage.localFileSystem.getFileForSaving('screenplus-spike-a.png');
+  });
+  if (!seleccion.ok) {
+    resumen();
+    return;
   }
-});
+  const entry = seleccion.valor;
+
+  try {
+    await core.executeAsModal(async () => {
+      const creado = await paso('crear documento', async () => {
+        return app.documents.add({
+          width: WIDTH_PX,
+          height: HEIGHT_PX,
+          resolution: TARGET_DPI,
+          mode: constants.NewDocumentMode.GRAYSCALE,
+          fill: constants.DocumentFill.WHITE,
+        });
+      }, [
+        valorNumerico('width', WIDTH_PX),
+        valorNumerico('height', HEIGHT_PX),
+        valorNumerico('resolution', TARGET_DPI),
+        valorSimple('mode', constants.NewDocumentMode.GRAYSCALE),
+      ]);
+      if (!creado.ok) {
+        log('Sin documento no se pueden ejecutar los pasos siguientes de Photoshop.');
+        return;
+      }
+      const doc = creado.valor;
+      log(`Documento: ${doc.width}x${doc.height} px, ${doc.resolution} dpi, modo=${doc.mode}`);
+
+      if (doc.resolution !== TARGET_DPI) {
+        await paso('fallback imageSize', async () => {
+          await action.batchPlay([{
+            _obj: 'imageSize',
+            resolution: { _unit: 'densityUnit', _value: TARGET_DPI },
+            _options: { dialogs: false },
+          }], {});
+          log(`Resolución tras fallback: ${app.activeDocument.resolution} dpi`);
+        }, [valorNumerico('resolution', TARGET_DPI)]);
+      }
+
+      const patron = buildPatternBuffer();
+      const datos = await paso('crear imageData', async () => {
+        return imaging.createImageDataFromBuffer(patron, {
+          width: WIDTH_PX,
+          height: HEIGHT_PX,
+          components: GRAYSCALE_COMPONENTS,
+          chunky: false,
+          colorSpace: 'Grayscale',
+          colorProfile: 'Gray Gamma 2.2',
+        });
+      }, [
+        valorNumerico('width', WIDTH_PX),
+        valorNumerico('height', HEIGHT_PX),
+        valorNumerico('components', GRAYSCALE_COMPONENTS),
+      ]);
+
+      if (datos.ok) {
+        await paso('putPixels', async () => {
+          await imaging.putPixels({
+            documentID: doc.id,
+            layerID: doc.activeLayers[0].id,
+            imageData: datos.valor,
+            replace: true,
+            targetBounds: { left: 0, top: 0 },
+            commandName: 'ScreenPlus Spike A pattern',
+          });
+        }, [
+          valorNumerico('documentID', doc.id),
+          valorNumerico('layerID', doc.activeLayers[0].id),
+          valorNumerico('targetBounds.left', 0),
+          valorNumerico('targetBounds.top', 0),
+        ]);
+      }
+
+      await paso(`convertir a Bitmap (variante ${variante})`, async () => {
+        await convertirBitmap(doc, variante);
+      }, [
+        valorSimple('mode', constants.ChangeMode.BITMAP),
+        valorSimple('method', variante === 'A' ? constants.BitmapConversionType.HALFTHRESHOLD : '(sin opciones)'),
+      ]);
+
+      await paso('saveAs.png', async () => {
+        await doc.saveAs.png(entry, {}, true);
+        log(`Archivo: ${entry.nativePath}`);
+      }, [valorSimple('asCopy', true)]);
+
+      const reabierto = await paso('reabrir archivo', async () => app.open(entry));
+      if (reabierto.ok) {
+        await paso('getPixels y comparación', async () => {
+          const resultado = await imaging.getPixels({
+            documentID: reabierto.valor.id,
+            sourceBounds: { left: 0, top: 0, width: WIDTH_PX, height: HEIGHT_PX },
+            componentSize: 8,
+          });
+          const pixeles = await resultado.imageData.getData({ chunky: true });
+          let distintos = 0;
+          for (let i = 0; i < patron.length; i++) {
+            if (pixeles[i] !== patron[i]) distintos++;
+          }
+          log(`Píxeles distintos del patrón: ${distintos} de ${patron.length}`);
+        }, [
+          valorNumerico('documentID', reabierto.valor.id),
+          valorNumerico('sourceBounds.width', WIDTH_PX),
+          valorNumerico('sourceBounds.height', HEIGHT_PX),
+          valorNumerico('componentSize', 8),
+        ]);
+      }
+    }, { commandName: 'ScreenPlus Spike A diagnóstico' });
+  } catch (error) {
+    log(`[ERROR] modal general: ${errorText(error)}`);
+    log(`   stack: ${stackText(error)}`);
+  }
+
+  const lectura = await paso('leer IHDR y pHYs', async () => {
+    const bytes = await entry.read({ format: storage.formats.binary });
+    log(valorNumerico('byteLength leído', bytes.byteLength));
+    return describePng(bytes);
+  }, [valorSimple('format', 'storage.formats.binary')]);
+
+  if (lectura.ok) {
+    await paso('fs.writeFile de respaldo', async () => {
+      const bytes = await entry.read({ format: storage.formats.binary });
+      const escritos = await fs.writeFile('plugin-data:/spike-a-fs.png', new Uint8Array(bytes));
+      log(valorNumerico('bytes escritos', escritos));
+    }, [valorSimple('ruta', 'plugin-data:/spike-a-fs.png')]);
+  }
+
+  resumen();
+}
