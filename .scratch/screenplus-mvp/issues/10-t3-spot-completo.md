@@ -2,7 +2,7 @@
 
 **What to build:** Flujo vertical de Spot: paleta manual o extraída en Lab, hasta nueve Colores planos con perfil de tinta, ángulo y LPI propios, sólidos por defecto con semitono opcional, y una Película por color.
 
-**Blocked by:** 08, 05
+**Blocked by:** 08a, 05
 
 **Status:** ready-for-agent
 

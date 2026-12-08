@@ -2,7 +2,7 @@
 
 **What to build:** Módulos transversales de base blanca con choke y knockout sobre prenda oscura, y película blanca de luces opcional sólida o en semitono, integrados en las técnicas donde aplican.
 
-**Blocked by:** 08, 05
+**Blocked by:** 08a, 05
 
 **Status:** ready-for-agent
 

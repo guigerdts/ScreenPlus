@@ -6,6 +6,8 @@
 
 **Status:** ready-for-agent
 
+**Evaluación `pngjs3` vs `pngjs` (2026-12-08):** el registro npm informa `pngjs@7.0.0` y `pngjs3@6.1.1` [VERIFICADO: `npm view`]. Context7 solo devolvió documentación verificable para `pngjs3` —fork con soporte de profundidad y escala de grises— [VERIFICADO: Context7 `/jimp-dev/pngjs3`]. Se mantiene `pngjs3` como dependencia de desarrollo planeada; `pngjs` queda como alternativa no verificada. No instalar nada hasta que el Spike A entregue evidencia manual.
+
 - [ ] RED observado: la prueba decodifica el PNG con `pngjs3` antes de implementar el codificador.
 - [ ] Firma PNG, IHDR, pHYs a 300 dpi, IDAT e IEND con CRC32 verificados por el decodificador.
 - [ ] Bloques deflate sin compresión (BTYPE=00) y Adler32 calculados según RFC 1950/1951.

@@ -2,7 +2,7 @@
 
 **What to build:** Flujo vertical de descarga con perfil Reactiva, Color residual editable o muestreable, salidas de descarga y pigmento opcional, sin base blanca ni choke.
 
-**Blocked by:** 05, 08
+**Blocked by:** 05, 08a
 
 **Status:** ready-for-agent
 

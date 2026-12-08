@@ -2,7 +2,7 @@
 
 **What to build:** Flujo vertical de DTF: color con Capa blanca, variantes sólida, semitono blanco y degradado, choke opcional con valor 0 por defecto y exportación RGBA o dos archivos.
 
-**Blocked by:** 08, 01
+**Blocked by:** 08a, 01
 
 **Status:** ready-for-agent
 

@@ -1,6 +1,6 @@
 # 06: Adaptador de Photoshop — copia del documento y diagnóstico de PPP
 
-**What to build:** Copia del documento sin tocar el original, diagnóstico de PPP efectivo por canal y cálculo del total de películas por técnica con desglose.
+**What to build:** Copia del documento sin tocar el original, diagnóstico de PPP efectivo por canal y cálculo del total de películas por técnica con desglose. Absorbe la rodaja 08c en lo que toca a avisos: punto por debajo de lo retenible y PPP efectivo bajo se muestran en el panel para Monotono y las demás técnicas.
 
 **Blocked by:** 03
 

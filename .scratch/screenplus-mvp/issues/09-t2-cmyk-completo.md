@@ -2,7 +2,7 @@
 
 **What to build:** Flujo vertical de CMYK: cuatro Películas con ángulos propios y offset de malla, límite de tinta aplicado y perfil CMYK registrado en el trabajo.
 
-**Blocked by:** 08
+**Blocked by:** 08a
 
 **Status:** ready-for-agent
 
