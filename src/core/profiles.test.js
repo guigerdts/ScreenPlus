@@ -1,12 +1,13 @@
+// VERIFICADO: nombres de test en español y términos canónicos de GLOSSARY.md.
 import { expect, test } from 'vitest';
 import {
-  checkMinDot,
   defaultLpi,
-  inkAllowsGarment,
-  makeGarmentProfile,
   makeInkProfile,
   makeMeshProfile,
+  makePerfilDeCamisa,
+  perfilDeTintaPermiteCamisa,
   threadsPerInch,
+  verificarPuntoMinimo,
 } from './profiles.js';
 
 test('convierte hilos por centímetro a hilos por pulgada con 2.54', () => {
@@ -22,7 +23,7 @@ test('LPI por defecto es floor(hilos por pulgada / 4.5) para 33T, 36T y 43T', ()
 
 test('perfil de malla calcula T, hilos/cm, hilos/pulgada y LPI sin tabla fija', () => {
   const perfil = makeMeshProfile(36);
-  expect(perfil.t).toBe(36);
+  expect(perfil.meshTPerCm).toBe(36);
   expect(perfil.threadsPerCm).toBe(36);
   expect(perfil.threadsPerInch).toBeCloseTo(91.44, 2);
   expect(perfil.defaultLpi).toBe(20);
@@ -31,46 +32,48 @@ test('perfil de malla calcula T, hilos/cm, hilos/pulgada y LPI sin tabla fija', 
 test('perfil de tinta conserva los campos definidos en los ADR', () => {
   // Valores de fixture SUPUESTO: no son defaults de producto.
   const perfil = makeInkProfile({
-    name: 'reactiva',
-    opacity: 0.8,
+    nombre: 'reactiva',
+    opacidad: 0.8,
     baseBlanca: false,
-    allowedGarments: ['clara'],
-    maxLpiByMesh: { 33: 20, 36: 22, 43: 24 },
-    minDot: 0.15,
+    camisasPermitidas: ['clara'],
+    maxLpiPorMalla: { 33: 20, 36: 22, 43: 24 },
+    minPuntoFraccionArea: 0.15,
   });
   expect(perfil).toMatchObject({
-    name: 'reactiva',
-    opacity: 0.8,
+    nombre: 'reactiva',
+    opacidad: 0.8,
     baseBlanca: false,
-    allowedGarments: ['clara'],
-    maxLpiByMesh: { 33: 20, 36: 22, 43: 24 },
-    minDot: 0.15,
+    camisasPermitidas: ['clara'],
+    maxLpiPorMalla: { 33: 20, 36: 22, 43: 24 },
+    minPuntoFraccionArea: 0.15,
   });
 });
 
 test('reactiva sin descarga bloquea camisa oscura, pero con descarga la permite', () => {
   const reactiva = makeInkProfile({
-    name: 'reactiva',
-    opacity: 0.8,
+    nombre: 'reactiva',
+    opacidad: 0.8,
     baseBlanca: false,
-    allowedGarments: ['clara'],
-    maxLpiByMesh: {},
-    minDot: 0.15,
+    camisasPermitidas: ['clara', 'oscura'],
+    maxLpiPorMalla: {},
+    minPuntoFraccionArea: 0.15,
   });
-  const oscura = makeGarmentProfile({ lStar: 40, modo: 'oscura', colorResidual: null });
-  expect(inkAllowsGarment(reactiva, oscura)).toBe(false);
-  expect(inkAllowsGarment(reactiva, oscura, { descarga: true })).toBe(true);
+  const oscura = makePerfilDeCamisa({ lStar: 40, modo: 'oscura', colorResidual: null });
+  expect(perfilDeTintaPermiteCamisa(reactiva, oscura)).toBe(false);
+  expect(perfilDeTintaPermiteCamisa(reactiva, oscura, { descarga: true })).toBe(true);
+  const clara = makePerfilDeCamisa({ lStar: 80, modo: 'clara', colorResidual: null });
+  expect(perfilDeTintaPermiteCamisa(reactiva, clara)).toBe(true);
 });
 
 test('avisa cuando el punto requerido queda por debajo del punto mínimo', () => {
   const tinta = makeInkProfile({
-    name: 'plastisol',
-    opacity: 1,
+    nombre: 'plastisol',
+    opacidad: 1,
     baseBlanca: true,
-    allowedGarments: ['clara', 'oscura', 'negra'],
-    maxLpiByMesh: {},
-    minDot: 0.15,
+    camisasPermitidas: ['clara', 'oscura', 'negra'],
+    maxLpiPorMalla: {},
+    minPuntoFraccionArea: 0.15,
   });
-  expect(checkMinDot(tinta, 0.1)).toEqual({ ok: false, warning: true });
-  expect(checkMinDot(tinta, 0.2)).toEqual({ ok: true, warning: false });
+  expect(verificarPuntoMinimo(tinta, 0.1)).toEqual({ ok: false, warning: true });
+  expect(verificarPuntoMinimo(tinta, 0.2)).toEqual({ ok: true, warning: false });
 });

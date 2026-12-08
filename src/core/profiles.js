@@ -5,40 +5,41 @@ const CENTIMETERS_PER_INCH = 2.54;
 
 // SUPUESTO: divisor empírico acordado en el grill; validar con mallas reales.
 const LPI_DIVISOR = 4.5;
+// SUPUESTO: 'reactiva' es el valor usado en el Perfil de tinta; validar contra la UI.
 const REACTIVA = 'reactiva';
 
-export function threadsPerInch(meshT) {
-  return meshT * CENTIMETERS_PER_INCH;
+export function threadsPerInch(meshTPerCm) {
+  return meshTPerCm * CENTIMETERS_PER_INCH;
 }
 
-export function defaultLpi(meshT) {
-  return Math.floor(threadsPerInch(meshT) / LPI_DIVISOR);
+export function defaultLpi(meshTPerCm) {
+  return Math.floor(threadsPerInch(meshTPerCm) / LPI_DIVISOR);
 }
 
-export function makeMeshProfile(t) {
+export function makeMeshProfile(meshTPerCm) {
   return {
-    t,
-    threadsPerCm: t,
-    threadsPerInch: threadsPerInch(t),
-    defaultLpi: defaultLpi(t),
+    meshTPerCm,
+    threadsPerCm: meshTPerCm,
+    threadsPerInch: threadsPerInch(meshTPerCm),
+    defaultLpi: defaultLpi(meshTPerCm),
   };
 }
 
-export function makeInkProfile({ name, opacity, baseBlanca, allowedGarments, maxLpiByMesh, minDot }) {
-  return { name, opacity, baseBlanca, allowedGarments, maxLpiByMesh, minDot };
+export function makeInkProfile({ nombre, opacidad, baseBlanca, camisasPermitidas, maxLpiPorMalla, minPuntoFraccionArea }) {
+  return { nombre, opacidad, baseBlanca, camisasPermitidas, maxLpiPorMalla, minPuntoFraccionArea };
 }
 
-export function makeGarmentProfile({ lStar, modo, colorResidual }) {
+export function makePerfilDeCamisa({ lStar, modo, colorResidual }) {
   return { lStar, modo, colorResidual };
 }
 
-export function inkAllowsGarment(ink, garment, { descarga = false } = {}) {
-  if (ink.name === REACTIVA && descarga) return true;
-  if (ink.name === REACTIVA && garment.modo !== 'clara') return false;
-  return ink.allowedGarments.includes(garment.modo);
+export function perfilDeTintaPermiteCamisa(perfilDeTinta, perfilDeCamisa, { descarga = false } = {}) {
+  if (perfilDeTinta.nombre === REACTIVA && descarga) return true;
+  if (perfilDeTinta.nombre === REACTIVA && perfilDeCamisa.modo !== 'clara') return false;
+  return perfilDeTinta.camisasPermitidas.includes(perfilDeCamisa.modo);
 }
 
-export function checkMinDot(ink, requiredDot) {
-  const ok = requiredDot >= ink.minDot;
+export function verificarPuntoMinimo(perfilDeTinta, fraccionAreaPunto) {
+  const ok = fraccionAreaPunto >= perfilDeTinta.minPuntoFraccionArea;
   return { ok, warning: !ok };
 }
