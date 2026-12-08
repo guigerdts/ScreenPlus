@@ -140,6 +140,10 @@ _Avoid_: paleta de tintas, separación plana.
 Tinta separada que se imprime en su propia película, con **Perfil de tinta**, ángulo y **LPI** propios; sólida por defecto, con semitono opcional.
 _Avoid_: spot, Pantone, color directo.
 
+**Lab D65**:
+Espacio Lab calculado desde sRGB contra el blanco D65; la interfaz etiqueta así sus valores para distinguirlos del Lab D50 que expone Photoshop.
+_Avoid_: Lab de Photoshop, Lab sin etiqueta, Lab D50.
+
 **Extracción de paleta en Lab**:
 Selección automática de **Colores planos** en espacio Lab, con fusión de colores cercanos hasta el límite del modelo; opera solo en la técnica **Spot**.
 _Avoid_: cuantización de color, paleta RGB.
@@ -153,7 +157,7 @@ Vista previa que compone la tinta del **Semitono variable** sobre el color de la
 _Avoid_: vista previa aditiva, composición por capas.
 
 **Contraste de luminosidad**:
-Diferencia de L* entre la tinta del **Semitono variable** y la prenda; por debajo del umbral editable se emite aviso.
+Diferencia de L* en **Lab D65** entre la tinta del **Semitono variable** y la prenda; por debajo del umbral editable se emite aviso.
 _Avoid_: contraste, delta L.
 
 **Semitono híbrido por rango tonal**:
