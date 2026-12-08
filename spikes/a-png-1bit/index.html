@@ -4,24 +4,44 @@
   <meta charset="utf-8">
   <title>Spike A - PNG 1-bit</title>
   <style>
-    body { font-family: sans-serif; font-size: 12px; margin: 12px; color: #222; }
-    h1 { font-size: 14px; margin: 0 0 8px; }
-    p { margin: 4px 0 8px; }
-    button { margin: 0 6px 8px 0; padding: 6px 10px; }
-    pre { white-space: pre-wrap; word-break: break-word; background: #f4f4f4; padding: 8px; border-radius: 4px; min-height: 200px; }
+    html, body { height: 100%; margin: 0; padding: 0; }
+    body {
+      box-sizing: border-box; padding: 8px; font-family: sans-serif; font-size: 12px; color: #222;
+      display: flex; flex-direction: column; overflow: hidden;
+    }
+    h1 { font-size: 13px; margin: 0 0 6px; word-break: break-word; }
+    p { margin: 4px 0 8px; word-break: break-word; }
+    .acciones { flex: none; position: sticky; top: 0; background: #fff; z-index: 2; padding-bottom: 6px; }
+    .contenedor { flex: 1 1 auto; overflow-y: auto; overflow-x: hidden; }
+    button {
+      display: block; width: 100%; box-sizing: border-box; margin: 0 0 6px; padding: 8px;
+      white-space: normal; word-break: break-word; text-align: left;
+    }
+    textarea {
+      display: block; width: 100%; box-sizing: border-box; min-height: 120px; flex: 1 1 auto;
+      white-space: pre-wrap; word-break: break-word; overflow: auto; resize: none;
+      font-family: monospace; font-size: 11px; background: #f4f4f4; padding: 8px;
+    }
+    #estado { flex: none; min-height: 16px; margin-top: 6px; word-break: break-word; }
   </style>
 </head>
 <body>
-  <h1>Spike A — diagnóstico de exportación PNG 1-bit</h1>
-  <p>A1: <code>method</code> sin resolution. A2: <code>method</code> + resolution 300. A3: <code>method</code> + resolution 72. B: sin opciones.</p>
-  <button id="runA1">Ejecutar A1</button>
-  <button id="runA2">Ejecutar A2</button>
-  <button id="runA3">Ejecutar A3</button>
-  <button id="runB">Ejecutar B</button>
-  <button id="runBP">A3 vía batchPlay</button>
-  <button id="copy">Copiar resultados</button>
-  <button id="save">Guardar resultados en archivo</button>
-  <pre id="out">Sin ejecutar. Este spike no marca ninguna decisión como resuelta.</pre>
+  <div class="acciones">
+    <h1>Spike A — PNG 1-bit</h1>
+    <button id="copy">Copiar resultados</button>
+    <button id="selectAll">Seleccionar todo</button>
+    <button id="save">Guardar resultados en archivo</button>
+    <div id="estado">Listo. Los resultados se acumulan entre variantes.</div>
+  </div>
+  <div class="contenedor">
+    <p>A1: <code>method</code> sin resolution. A2: <code>method</code> + resolution 300. A3: <code>method</code> + resolution 72. B: sin opciones. BP: batchPlay.</p>
+    <button id="runA1">Ejecutar A1</button>
+    <button id="runA2">Ejecutar A2</button>
+    <button id="runA3">Ejecutar A3</button>
+    <button id="runB">Ejecutar B</button>
+    <button id="runBP">A3 vía batchPlay</button>
+    <textarea id="out" readonly>Sin ejecutar. Este spike no marca ninguna decisión como resuelta.</textarea>
+  </div>
   <script src="index.js"></script>
 </body>
 </html>

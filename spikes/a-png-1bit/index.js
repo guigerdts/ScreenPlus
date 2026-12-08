@@ -41,7 +41,7 @@ function textoParaCopiar() {
 
 function log(texto) {
   lines.push(sanitizar(texto));
-  out.textContent = textoParaCopiar();
+  out.value = textoParaCopiar();
 }
 
 function errorText(error) {
@@ -224,8 +224,27 @@ entrypoints.setup({
   panels: { spikeA: { create() { log('Panel Spike A creado.'); } } }
 });
 
-document.getElementById('copy').addEventListener('click', () => {
-  navigator.clipboard.writeText(textoParaCopiar());
+function setEstado(texto, error = false) {
+  const estado = document.getElementById('estado');
+  estado.textContent = texto;
+  estado.style.color = error ? '#a00' : '#060';
+}
+
+document.getElementById('copy').addEventListener('click', async () => {
+  try {
+    await navigator.clipboard.writeText(textoParaCopiar());
+    setEstado('Copiado');
+  } catch (error) {
+    setEstado(`Error al copiar: ${errorText(error)}`, true);
+    out.focus();
+    out.select();
+  }
+});
+
+document.getElementById('selectAll').addEventListener('click', () => {
+  out.focus();
+  out.select();
+  setEstado('Seleccionado: Ctrl+C');
 });
 
 document.getElementById('save').addEventListener('click', async () => {

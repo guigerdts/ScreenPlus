@@ -13,9 +13,10 @@
       "type": "panel",
       "id": "spikeA",
       "label": { "default": "Spike A PNG" },
-      "minimumSize": { "width": 240, "height": 260 },
-      "preferredDockedSize": { "width": 300, "height": 460 },
-      "preferredFloatingSize": { "width": 300, "height": 460 }
+      "minimumSize": { "width": 230, "height": 200 },
+      "maximumSize": { "width": 600, "height": 1200 },
+      "preferredDockedSize": { "width": 230, "height": 460 },
+      "preferredFloatingSize": { "width": 280, "height": 460 }
     }
   ],
   "requiredPermissions": {

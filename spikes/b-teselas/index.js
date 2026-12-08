@@ -6,7 +6,7 @@
 // VERIFICADO: componentSize=-1 usa la profundidad de origen; 8→Uint8Array, 16→Uint16Array, 32→Float32Array.
 // SUPUESTO: los sourceBounds no se recortan; getData sigue válido tras dispose.
 const { app, core, imaging } = require('photoshop');
-const { entrypoints } = require('uxp');
+const { entrypoints, storage } = require('uxp');
 const fs = require('fs');
 const os = require('os');
 
@@ -23,7 +23,7 @@ let cmykPaso1Ok = false;
 
 function log(texto) {
   lines.push(String(texto));
-  out.textContent = lines.join('\n');
+  out.value = lines.join('\n');
 }
 
 function errorText(error) {
@@ -293,8 +293,43 @@ entrypoints.setup({
   panels: { spikeB: { create() { log('Panel Spike B creado.'); } } }
 });
 
-document.getElementById('copy').addEventListener('click', () => {
-  navigator.clipboard.writeText(lines.join('\n'));
+function setEstado(texto, error = false) {
+  const estado = document.getElementById('estado');
+  estado.textContent = texto;
+  estado.style.color = error ? '#a00' : '#060';
+}
+
+document.getElementById('copy').addEventListener('click', async () => {
+  try {
+    await navigator.clipboard.writeText(lines.join('\n'));
+    setEstado('Copiado');
+  } catch (error) {
+    setEstado(`Error al copiar: ${errorText(error)}`, true);
+    out.focus();
+    out.select();
+  }
+});
+
+document.getElementById('selectAll').addEventListener('click', () => {
+  out.focus();
+  out.select();
+  setEstado('Seleccionado: Ctrl+C');
+});
+
+document.getElementById('save').addEventListener('click', async () => {
+  try {
+    const archivo = await storage.localFileSystem.getFileForSaving(
+      'screenplus-spike-b-resultados.txt', { types: ['txt'] }
+    );
+    if (!archivo) {
+      setEstado('Guardar cancelado');
+      return;
+    }
+    const escritos = await archivo.write(lines.join('\n'), { format: storage.formats.utf8 });
+    setEstado(`Guardado: ${escritos} bytes`);
+  } catch (error) {
+    setEstado(`Error al guardar: ${errorText(error)}`, true);
+  }
 });
 
 document.getElementById('run').addEventListener('click', async () => {
