@@ -83,3 +83,24 @@ Tesela 1024: 30 lecturas, lectura 111 ms, escritura 87 ms, delta +166191104 byte
 ## Criterio para cerrar
 
 Sigue pendiente hasta que haya evidencia con medianas en RGB 8, CMYK 8 y gris 16. No se marca resuelto.
+
+## Cuarta evidencia del usuario (íntegra): 16 bits y CMYK
+
+Documento 4725×5906 px, 300 ppp, Photoshop 2025, Windows:
+
+```
+RGB 16 bits/canal: "Modo detectado: RGB, bitDepth16 bits/canal, componentSize=8, colorSpace=RGB" y luego "ERROR: Photoshop Error. Code: -1. Message: No se ha podido convertir la imagen a 16 bits/canal ^0."
+CMYK: Photoshop se CIERRA al medir (2 de 2 intentos).
+Gris 8 bits: OK (resultados anteriores).
+```
+
+### Análisis breve
+
+- El plugin informó 16 bits/canal pero usó `componentSize=8`: inconsistencia real entre profundidad del documento y datos solicitados. [VERIFICADO: evidencia del usuario + código anterior]
+- El error de conversión a 16 bits puede deberse a mezclar buffers de 8 bits con un documento de 16; la documentación exige `Uint16Array` para componentSize 16. [VERIFICADO: documentación Adobe; SUPUESTO: causa del error]
+- CMYK cerró Photoshop en 2/2 intentos: riesgo crítico. El modo CMYK debe bloquearse por defecto y aislarse en un botón experimental con progreso escrito en archivo. [VERIFICADO: evidencia del usuario; decisión de seguridad implementada]
+- No se cambiaron ADRs; el impacto en el diseño se documenta en `docs/spikes/CMYK-DISENO.md` sin decidir. [VERIFICADO: alcance de esta entrega]
+
+## Criterio para cerrar actualizado
+
+Sigue pendiente. Se necesita: lectura 16 bits con `Uint16Array`, evidencia CMYK segura o decisión de abandonarla, y medianas en los modos viables. No se marca resuelto.
