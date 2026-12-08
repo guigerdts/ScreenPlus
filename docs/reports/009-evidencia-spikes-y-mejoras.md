@@ -2,7 +2,7 @@
 
 ## Resumen
 
-Se guardó íntegra la evidencia de las dos corridas del Spike A (A y B) y la nueva corrida del Spike B en escala de grises 8 bits, con la ruta `C:\Users\GuillermoBarros\...` sustituida por `C:\Users\<USUARIO>\...`. Se escaneó todo el historial en busca de rutas `C:\Users\` y `C:/Users/` —sin coincidencias—. Se analizó que la variante B falla como se esperaba, que los enumerados son cadenas y que el `Number expected` original sigue sin explicarse. Se amplió el Spike A con tres variantes de `resolution`, salida IHDR/pHYs siempre visible y resumen claro; se amplió el Spike B borrando la capa de prueba y midiendo memoria libre antes/después. Ningún spike se marcó resuelto.
+Se guardó íntegra la evidencia de las dos corridas del Spike A (A y B) y la nueva corrida del Spike B en escala de grises 8 bits, con la ruta `C:\Users\<USUARIO>\...` ya sustituida. Se escaneó todo el historial en busca de rutas `C:\Users\` y `C:/Users/` —sin coincidencias—. Se analizó que la variante B falla como se esperaba, que los enumerados son cadenas y que el `Number expected` original sigue sin explicarse. Se amplió el Spike A con tres variantes de `resolution`, salida IHDR/pHYs siempre visible y resumen claro; se amplió el Spike B borrando la capa de prueba y midiendo memoria libre antes/después. Ningún spike se marcó resuelto.
 
 ## Archivos y commits
 

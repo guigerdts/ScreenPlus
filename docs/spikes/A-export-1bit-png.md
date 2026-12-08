@@ -22,6 +22,7 @@
 - **A2**: `method` + `resolution: 300` (presente, valor objetivo).
 - **A3**: `method` + `resolution: 72` (presente, valor por defecto documentado).
 - **B**: `changeMode(BITMAP)` sin opciones; prueba de control, fallo esperado.
+- **A3 vía batchPlay**: descriptor `imageMode` con `mode` enumerado; SUPUESTO porque la forma exacta del descriptor no está documentada. [VERIFICADO: `batchPlay` acepta descriptores; SUPUESTO: este descriptor concreto]
 
 Cada botón registra el tipo y valor de **todas** las opciones enviadas. El panel muestra siempre IHDR y pHYs decodificados, el modo y profundidad del documento antes de `saveAs` y del documento reabierto, y un resumen final con:
 

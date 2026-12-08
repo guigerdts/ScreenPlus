@@ -204,7 +204,7 @@ document.getElementById('copy').addEventListener('click', () => {
   navigator.clipboard.writeText(lines.join('\n'));
 });
 
-['A1', 'A2', 'A3', 'B'].forEach((variante) => {
+['A1', 'A2', 'A3', 'B', 'BP'].forEach((variante) => {
   const boton = document.getElementById('run' + variante);
   if (boton) boton.addEventListener('click', () => ejecutar(variante));
 });
@@ -296,14 +296,28 @@ async function ejecutar(variante) {
 
       const opciones = opcionesVariante(variante);
       await paso(`convertir a Bitmap (variante ${variante})`, async () => {
-        if (opciones === null) await doc.changeMode(constants.ChangeMode.BITMAP);
-        else await doc.changeMode(constants.ChangeMode.BITMAP, opciones);
+        if (variante === 'BP') {
+          // SUPUESTO: la forma exacta del descriptor imageMode no está documentada;
+          // se prueba como sonda y se registran tipo/valor de cada campo.
+          const descriptor = {
+            _obj: 'imageMode',
+            mode: { _enum: 'colorSpace', _value: constants.ChangeMode.BITMAP },
+          };
+          log(valorSimple('batchPlay._obj', descriptor._obj));
+          log(valorSimple('batchPlay.mode._enum', descriptor.mode._enum));
+          log(valorSimple('batchPlay.mode._value', descriptor.mode._value));
+          await action.batchPlay([descriptor], {});
+        } else if (opciones === null) {
+          await doc.changeMode(constants.ChangeMode.BITMAP);
+        } else {
+          await doc.changeMode(constants.ChangeMode.BITMAP, opciones);
+        }
       }, [valorSimple('mode', constants.ChangeMode.BITMAP), 'opciones enviadas:'].concat(
         opciones ? Object.entries(opciones).map(([clave, valor]) => typeof valor === 'number'
           ? valorNumerico(clave, valor)
           : valorSimple(clave, valor)) : []
       ));
-      logOpciones(opciones);
+      if (variante !== 'BP') logOpciones(opciones);
 
       await paso('saveAs.png', async () => {
         log(`Antes de saveAs: modo=${doc.mode}, bitsPorCanal=${doc.bitsPerChannel}`);
