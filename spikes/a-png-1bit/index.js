@@ -224,6 +224,29 @@ entrypoints.setup({
   panels: { spikeA: { create() { log('Panel Spike A creado.'); } } }
 });
 
+async function guardarJuntoA(entry) {
+  // SUPUESTO: File.parent no apareció en la documentación consultada;
+  // si no existe, se usa el selector de archivo como respaldo.
+  const nombre = 'screenplus-spike-a-resultados.txt';
+  try {
+    if (entry.parent && typeof entry.parent.createFile === 'function') {
+      const archivo = await entry.parent.createFile(nombre, { overwrite: true });
+      await archivo.write(textoParaCopiar(), { format: storage.formats.utf8 });
+      log(`Resultados guardados junto al PNG: ${archivo.nativePath}`);
+      return;
+    }
+    const archivo = await storage.localFileSystem.getFileForSaving(nombre, { types: ['txt'] });
+    if (!archivo) {
+      log('No se eligió archivo de resultados: usar Copiar o Guardar.');
+      return;
+    }
+    await archivo.write(textoParaCopiar(), { format: storage.formats.utf8 });
+    log(`Resultados guardados: ${archivo.nativePath}`);
+  } catch (error) {
+    log(`ERROR al guardar resultados automáticos: ${errorText(error)}`);
+  }
+}
+
 function setEstado(texto, error = false) {
   const estado = document.getElementById('estado');
   estado.textContent = texto;
@@ -453,4 +476,5 @@ async function ejecutar(variante) {
   if (indice >= 0) historialVariantes[indice] = fila;
   else historialVariantes.push(fila);
   logTablaAcumulada();
+  await guardarJuntoA(entry);
 }

@@ -20,10 +20,21 @@ const out = document.getElementById('out');
 let lines = [];
 let historial = [];
 let cmykPaso1Ok = false;
+let carpetaResultados = null;
+
+// VERIFICADO: sustitución local de rutas de usuario y correos antes de mostrar/copiar.
+function sanitizar(texto) {
+  return String(texto)
+    .replace(/([A-Za-z]:\\Users\\)[^\\]+/gi, '$1<USUARIO>')
+    .replace(/([A-Za-z]:\/Users\/)[^/]+/gi, '$1<USUARIO>')
+    .replace(/(\/Users\/)[^/]+/gi, '$1<USUARIO>')
+    .replace(/(\/home\/)[^/]+/gi, '$1<USUARIO>')
+    .replace(/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g, '<EMAIL>');
+}
 
 function log(texto) {
-  lines.push(String(texto));
-  out.value = lines.join('\n');
+  lines.push(sanitizar(texto));
+  out.value = sanitizar(lines.join('\n'));
 }
 
 function errorText(error) {
@@ -293,6 +304,36 @@ entrypoints.setup({
   panels: { spikeB: { create() { log('Panel Spike B creado.'); } } }
 });
 
+async function elegirCarpetaResultados() {
+  try {
+    const carpeta = await storage.localFileSystem.getFolder();
+    if (!carpeta) {
+      setEstado('Elección de carpeta cancelada');
+      return;
+    }
+    carpetaResultados = carpeta;
+    log(`Carpeta de resultados: ${carpeta.nativePath}`);
+    setEstado('Carpeta elegida');
+  } catch (error) {
+    setEstado(`Error al elegir carpeta: ${errorText(error)}`, true);
+  }
+}
+
+async function guardarResultadosB() {
+  try {
+    if (!carpetaResultados) {
+      log('Sin carpeta de resultados: usar Copiar o Guardar.');
+      return;
+    }
+    const nombre = `spike-b-resultados-${Date.now()}.txt`;
+    const archivo = await carpetaResultados.createFile(nombre, { overwrite: true });
+    const escritos = await archivo.write(lines.join('\n'), { format: storage.formats.utf8 });
+    log(`Resultados guardados: ${archivo.nativePath} (${escritos} bytes)`);
+  } catch (error) {
+    log(`ERROR al guardar resultados automáticos: ${errorText(error)}`);
+  }
+}
+
 function setEstado(texto, error = false) {
   const estado = document.getElementById('estado');
   estado.textContent = texto;
@@ -332,6 +373,8 @@ document.getElementById('save').addEventListener('click', async () => {
   }
 });
 
+document.getElementById('carpeta').addEventListener('click', elegirCarpetaResultados);
+
 document.getElementById('run').addEventListener('click', async () => {
   const doc = app.activeDocument;
   if (!doc) {
@@ -351,6 +394,7 @@ document.getElementById('run').addEventListener('click', async () => {
     log(`ERROR: ${errorText(error)}`);
   }
   resumen();
+  await guardarResultadosB();
 });
 
 document.getElementById('runCmyk1').addEventListener('click', async () => {
@@ -376,6 +420,7 @@ document.getElementById('runCmyk1').addEventListener('click', async () => {
     await escribirProgreso('CMYK paso 1 ERROR', errorText(error));
     log(`ERROR CMYK paso 1: ${errorText(error)}`);
   }
+  await guardarResultadosB();
 });
 
 document.getElementById('runCmyk2').addEventListener('click', async () => {
@@ -400,4 +445,5 @@ document.getElementById('runCmyk2').addEventListener('click', async () => {
     log(`ERROR CMYK paso 2: ${errorText(error)}`);
   }
   resumen();
+  await guardarResultadosB();
 });

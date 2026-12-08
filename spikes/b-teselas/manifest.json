@@ -20,6 +20,7 @@
     }
   ],
   "requiredPermissions": {
-    "clipboard": "readAndWrite"
+    "clipboard": "readAndWrite",
+    "localFileSystem": "request"
   }
 }
