@@ -1,50 +1,50 @@
-# Spike A — Exportar PNG 1-bit a 300 dpi desde UXP
+# Spike A — Exportar PNG 1-bit a 300 dpi
 
 **Estado:** PENDIENTE de ejecución manual. No marcar como resuelto sin evidencia.
 
 ## Pregunta
 
-¿Puede un plugin UXP producir una **Película** PNG 1-bit positiva a 300 dpi desde Photoshop 2025?
+¿Puede un plugin UXP crear un documento en escala de grises a 300 dpi, convertirlo a Bitmap con umbral 50 % y exportar un PNG 1-bit que conserve patrón, profundidad y resolución?
 
-## Hechos
+## Hechos verificados
 
-- `document.saveAs` admite PNG y requiere un token de archivo UXP obtenido con almacenamiento; los ejemplos oficiales muestran `psd`, `jpg` y `psb`. [VERIFICADO: https://github.com/adobedocs/uxp-photoshop/blob/main/src/pages/ps-reference/classes/document.md]
-- Existe `BitsPerChannelType.ONE` y `Document.bitsPerChannel` es de lectura/escritura. [VERIFICADO: https://github.com/adobedocs/uxp-photoshop/blob/main/src/pages/ps-reference/modules/constants.md]
-- `executeAsModal` requiere `commandName` y permite `suspendHistory`/`resumeHistory`. [VERIFICADO: https://github.com/adobedocs/uxp-photoshop/blob/main/src/pages/ps-reference/media/executeasmodal.md]
-- SUPUESTO: `document.saveAs.png(entry, options, true)` existe y conserva 1 bit y 300 dpi. Esto es precisamente lo que valida el spike.
+- `app.documents.add({width, height, resolution, mode, fill})` acepta resolución y modo. [VERIFICADO: https://developer.adobe.com/photoshop/uxp/2022/ps-reference/classes/documents]
+- `imaging.createImageDataFromBuffer` admite `components: 1`, `colorSpace: "Grayscale"`, `colorProfile: "Gray Gamma 2.2"`. [VERIFICADO: https://developer.adobe.com/photoshop/uxp/2022/ps-reference/media/imaging]
+- `imaging.putPixels` escribe un buffer en una capa de píxeles. [VERIFICADO: misma fuente]
+- `BitmapConversionType.HALFTHRESHOLD` y `BitmapConversionOptions.method/resolution` existen para `changeMode(BITMAP, options)`. [VERIFICADO: https://developer.adobe.com/photoshop/uxp/2022/ps-reference/modules/constants y https://raw.githubusercontent.com/adobedocs/uxp-photoshop/main/src/pages/ps-reference/objects/conversionoptions/bitmapconversionoptions.md]
+- `document.saveAs.png(entry, options, asCopy)` existe. [VERIFICADO: https://developer.adobe.com/photoshop/uxp/2022/ps-reference/classes/document]
+- `app.open(entry)` reabre un archivo desde un File token UXP. [VERIFICADO: https://developer.adobe.com/photoshop/uxp/2022/ps-reference/classes/photoshop]
+- Estructura PNG: IHDR y pHYs; pHYs unit=1 significa metros. [VERIFICADO: https://www.w3.org/TR/PNG/]
 
-## Código de prueba (no va al producto)
+## Supuestos
 
-```js
-const { app, core } = require('photoshop');
-const { storage } = require('uxp');
+- `HALFTHRESHOLD` equivale al umbral 50 % sin tramado.
+- `getData({chunky:true})` sobre un documento Bitmap devuelve bytes 0/255 de un componente.
+- 300 dpi ≈ 11811 píxeles por metro en pHYs; el panel solo reporta el valor crudo.
+- El descriptor `imageSize` por `batchPlay` sin remuestreo es un fallback no verificado en Context7; se usa solo si `documents.add` no respeta 300 dpi.
 
-async function probe() {
-  await core.executeAsModal(async () => {
-    const entry = await storage.localFileSystem.getFileForSaving('screenplus-spike-a.png');
-    // SUPUESTO: saveAs.png y sus opciones; validar en ejecución.
-    await app.activeDocument.saveAs.png(entry, {}, true);
-  }, { commandName: 'ScreenPlus Spike A' });
-}
-```
+## Protocolo manual con el plugin mejorado
 
-## Protocolo manual
-
-1. Abrir Photoshop 2025 con el plugin cargado.
-2. Crear un documento de prueba con resolución 300 dpi y una rampa de grises conocida.
-3. Convertir el documento a 1 bit por canal (bitmap) dentro del modal.
-4. Ejecutar `probe()` desde la consola del plugin o DevTools.
-5. Elegir ruta de salida en el diálogo del sistema.
-6. Verificar el PNG con un inspector: bits por canal = 1, resolución = 300 dpi, patrón de rampa correcto, positivo (opaco = tinta).
-7. Registrar resultado, versión exacta de Photoshop y capturas del inspector.
+1. Cargar `spikes/a-png-1bit/` en UDT según `docs/spikes/GUIA-CARGA.md`.
+2. Abrir Photoshop 2025; no hace falta tener un documento previo: el plugin crea uno propio de 120 × 80 px a 300 dpi en escala de grises.
+3. Pulsar **Exportar y verificar**.
+4. Elegir ruta de guardado en el diálogo.
+5. El plugin debe reportar en el panel:
+   - resolución y modo del documento creado;
+   - patrón escrito con `putPixels`;
+   - conversión a Bitmap con `HALFTHRESHOLD`;
+   - número de píxeles distintos entre el archivo reabierto y el patrón original;
+   - IHDR (depth y colorType) y pHYs (xPxPerM, yPxPerM, unit) del PNG;
+   - resultado de `fs.writeFile` en `plugin-data:/`.
+6. Pulsar **Copiar resultados** y pegar el texto completo en el ticket 01.
 
 ## Evidencia requerida
 
-- Ruta del archivo generado y hash.
-- Salida del inspector con bit depth y dpi.
-- Comparación visual de la rampa.
-- Versión de Photoshop y fecha de ejecución.
+- Texto copiado del panel con todos los campos anteriores.
+- Versión exacta de Photoshop y fecha.
+- Si hay píxeles distintos, captura del documento reabierto.
+- Si `documents.add` no respeta 300 dpi, registrar el resultado del fallback `imageSize`.
 
-## Resultado
+## Criterio para cerrar el spike
 
-PENDIENTE. No hay evidencia; el ticket no puede cerrarse.
+Solo con evidencia manual: 0 píxeles distintos, IHDR depth=1 y colorType=0, pHYs consistente con 300 dpi, y `fs.writeFile` con firma PNG válida. Sin eso, sigue pendiente.
