@@ -2,8 +2,8 @@
 // VERIFICADO: los entrypoints UXP usan require('photoshop') / require('uxp');
 // la regla "ES modules" de AGENTS.md rige src/, no estos plugins de prueba.
 // VERIFICADO: getPixels/getData, PhotoshopImageData.dispose, putPixels,
-// Document.createPixelLayer y hostControl.suspendHistory/resumeHistory existen
-// en la documentación oficial de Adobe (executeAsModal).
+// Document.createPixelLayer, Layer.delete() y hostControl.suspendHistory/resumeHistory
+// existen en la documentación oficial de Adobe (executeAsModal).
 // SUPUESTO: los sourceBounds solicitados no se recortan y components=3/4.
 const { app, core, imaging } = require('photoshop');
 const { entrypoints } = require('uxp');
@@ -33,6 +33,7 @@ function now() {
 
 // VERIFICADO: os.freemem() y os.totalmem() están documentados en UXP.
 // Miden memoria del sistema, no heap del plugin.
+// SUPUESTO: no se fuerza GC; las diferencias pueden incluir caché de Photoshop.
 function memoryLabel() {
   return `libre=${os.freemem()} bytes, total=${os.totalmem()} bytes`;
 }
@@ -93,11 +94,12 @@ function compareRowPairs(top, bottom, widthPx, components, topRow, bottomRow) {
 
 function resumen() {
   log('RESUMEN ACUMULADO');
-  log('modo | tesela_px | lecturas | lectura_ms | lectura_ms/tesela | escritura_ms | escritura_ms/tesela | costuras | memoria');
+  log('modo | tesela_px | lecturas | lectura_ms | lectura_ms/tesela | escritura_ms | escritura_ms/tesela | costuras | libre_inicio_bytes | libre_fin_bytes | delta_bytes');
   historial.forEach((fila) => {
     log(`${fila.modo} | ${fila.tamanoPx} | ${fila.lecturas} | ${fila.lecturaMs.toFixed(1)} | ` +
         `${fila.lecturaPorTesela.toFixed(2)} | ${fila.escrituraMs.toFixed(1)} | ` +
-        `${fila.escrituraPorTesela.toFixed(2)} | ${fila.costuras} | ${fila.memoria}`);
+        `${fila.escrituraPorTesela.toFixed(2)} | ${fila.costuras} | ${fila.libreInicio} | ` +
+        `${fila.libreFin} | ${fila.deltaBytes}`);
   });
   log('SPIKE PENDIENTE: pegar este resumen en .scratch/screenplus-mvp/issues/02-spike-b-imaging-tiles.md');
 }
@@ -133,12 +135,12 @@ document.getElementById('run').addEventListener('click', async () => {
         name: 'Spike B escritura por teselas',
       });
       try {
+        for (const sizePx of TILE_SIZES_PX) {
+        const libreInicio = os.freemem();
         const capaEscritura = await doc.createPixelLayer({
-          name: 'Spike B escritura',
+          name: 'Spike B escritura ' + sizePx,
           fillNeutral: true,
         });
-
-      for (const sizePx of TILE_SIZES_PX) {
         const inicioTamano = now();
         let lecturas = 0;
         let lecturaMs = 0;
@@ -212,6 +214,8 @@ document.getElementById('run').addEventListener('click', async () => {
           filaAnterior = filaActual;
         }
 
+        const libreFin = os.freemem();
+        capaEscritura.delete();
         const fila = {
           modo: modo.etiqueta,
           tamanoPx: sizePx,
@@ -221,13 +225,16 @@ document.getElementById('run').addEventListener('click', async () => {
           escrituraMs,
           escrituraPorTesela: escrituraMs / Math.max(lecturas, 1),
           costuras,
-          memoria: memoryLabel(),
+          libreInicio,
+          libreFin,
+          deltaBytes: libreFin - libreInicio,
         };
         historial.push(fila);
         log(`Tesela ${sizePx}px: ${lecturas} lecturas, lectura=${fila.lecturaMs.toFixed(1)} ms ` +
             `(${fila.lecturaPorTesela.toFixed(2)} ms/tesela), escritura=${fila.escrituraMs.toFixed(1)} ms ` +
             `(${fila.escrituraPorTesela.toFixed(2)} ms/tesela), costuras=${costuras}, ` +
-            `${(now() - inicioTamano).toFixed(1)} ms totales, ${fila.memoria}`);
+            `${(now() - inicioTamano).toFixed(1)} ms totales, ` +
+            `libreInicio=${libreInicio}, libreFin=${libreFin}, delta=${fila.deltaBytes} bytes`);
       }
       } finally {
         await executionContext.hostControl.resumeHistory(suspensionID, true);

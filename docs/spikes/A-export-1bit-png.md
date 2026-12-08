@@ -1,47 +1,41 @@
 # Spike A — Exportar PNG 1-bit a 300 dpi
 
-**Estado:** PENDIENTE. El usuario ejecutó una versión anterior y obtuvo un error; esta versión instrumenta todos los pasos para identificarlo. No marcar como resuelto.
+**Estado:** PENDIENTE. Hay evidencia de dos corridas, pero la conversión a Bitmap falló en ambas. No marcar como resuelto.
 
-## Evidencia del usuario
+## Evidencia recibida
 
-```
-Documento creado: 120x80 px, 300 dpi, modo=grayscaleMode
-Patrón escrito con imaging.putPixels.
-ERROR: Error: NAPI API failure: Number expected
-```
+- Variante A: `changeMode(bitmapMode, {method: 'halfThreshold'})` → `NAPI API failure: Number expected`. [VERIFICADO: evidencia del usuario guardada en el ticket 01]
+- Variante B: `changeMode(bitmapMode)` sin opciones → «La conversión especificada a modo de mapa de bits requiere opciones de conversión». [VERIFICADO: evidencia del usuario]
+- `ChangeMode.BITMAP` y `BitmapConversionType.HALFTHRESHOLD` son **cadenas**: `bitmapMode` y `halfThreshold`. [VERIFICADO: evidencia del usuario]
+- `saveAs.png` funciona y el archivo reabierto coincide con el patrón (0/9600 píxeles distintos), pero sin conversión a Bitmap esa comparación **no prueba 1-bit**. [VERIFICADO: evidencia del usuario]
+- La causa de `Number expected` sigue sin explicación definitiva; el sospechoso es el tipo/valor de `method` o de `resolution`. [SUPUESTO]
 
-La creación del documento y `putPixels` funcionaron. [VERIFICADO: texto del usuario]
+## Hechos verificados en documentación
 
-## Hipótesis
+- `BitmapConversionOptions.method` es `BitmapConversionType`; `resolution` es **Number** con valor por defecto **72**. [VERIFICADO: https://github.com/adobedocs/uxp-photoshop/blob/main/src/pages/ps-reference/objects/conversionoptions/bitmapconversionoptions.md]
+- La documentación no publica los valores numéricos de los enumerados `BitmapConversionType`/`ChangeMode`. [VERIFICADO: módulo constants de Adobe]
+- IHDR contiene ancho, alto, profundidad de bits y tipo de color; pHYs contiene píxeles por metro y unidad (1 = metro). [VERIFICADO: https://www.w3.org/TR/PNG/]
 
-El error ocurre en el paso siguiente a `putPixels`: `changeMode(BITMAP, {method: BitmapConversionType.HALFTHRESHOLD})`. [SUPUESTO: se deduce del orden del código; el panel con etiquetas lo confirmará o lo corregirá]
+## Variantes del plugin instrumentado
 
-## Tipos verificados en documentación oficial
+- **A1**: `method` sin `resolution` (ausente).
+- **A2**: `method` + `resolution: 300` (presente, valor objetivo).
+- **A3**: `method` + `resolution: 72` (presente, valor por defecto documentado).
+- **B**: `changeMode(BITMAP)` sin opciones; prueba de control, fallo esperado.
 
-- `imaging.getPixels` → `componentSize` es **Number** (-1, 8, 16 o 32); `sourceBounds` usa números `left/top/width/height`. [VERIFICADO: https://developer.adobe.com/photoshop/uxp/2022/ps-reference/media/imaging]
-- `PhotoshopImageData.getData({chunky})` → `chunky` es **Boolean**; devuelve `Promise<Uint8Array|Uint16Array|Float32Array>` según `componentSize`. [VERIFICADO: misma fuente]
-- `Document.changeMode(mode, options?)` → `mode` es `ChangeMode`; `options` es `BitmapConversionOptions`. [VERIFICADO: https://developer.adobe.com/photoshop/uxp/2022/ps-reference/classes/document]
-- `BitmapConversionOptions.method` es `BitmapConversionType`; `resolution` es **Number**; `HALFTHRESHOLD` existe como enumerado. [VERIFICADO: https://developer.adobe.com/photoshop/uxp/2022/ps-reference/modules/constants y https://github.com/adobedocs/uxp-photoshop/blob/main/src/pages/ps-reference/objects/conversionoptions/bitmapconversionoptions.md]
-- La documentación lista los nombres de los enumerados pero **no publica sus valores numéricos**. [VERIFICADO: misma fuente] Por eso el panel imprime `typeof` y `Number.isFinite` de cada constante y ofrece dos variantes.
-- `saveAs.png(entry, options, asCopy)` → `entry` es File, `asCopy` es Boolean. [VERIFICADO: https://developer.adobe.com/photoshop/uxp/2022/ps-reference/classes/document]
-- `batchPlay` acepta descriptores con `_obj` y valores tipados. [VERIFICADO: https://developer.adobe.com/photoshop/uxp/2022/ps-reference/media/batchplay]
+Cada botón registra el tipo y valor de **todas** las opciones enviadas. El panel muestra siempre IHDR y pHYs decodificados, el modo y profundidad del documento antes de `saveAs` y del documento reabierto, y un resumen final con:
 
-## Protocolo con el plugin instrumentado
+- ¿PNG de 1 bit? (depth=1 y colorType=0)
+- ¿A cuántos dpi? (pHYs × 0,0254 si unit=1)
+- ¿Cuántos píxeles difieren del patrón?
 
-1. Cargar `spikes/a-png-1bit/` con `docs/spikes/GUIA-CARGA.md`.
-2. Pulsar **Ejecutar A** (conversión con `HALFTHRESHOLD`) en un documento de prueba cualquiera; el plugin crea su propio documento.
-3. Pulsar **Ejecutar B** (conversión sin opciones) sobre otro documento o repitiendo; ambas variantes tienen botón separado.
-4. Cada paso muestra en el panel: etiqueta, `[OK]` o `[ERROR]`, mensaje, stack, y los valores/tipos de los argumentos numéricos (`typeof` y `Number.isFinite`).
-5. Un fallo no detiene los pasos siguientes siempre que se puedan ejecutar: se intenta guardar, reabrir, leer píxeles y leer metadatos.
-6. Pulsar **Copiar resultados** y pegar el resumen completo en el ticket 01.
+## Protocolo
 
-## Evidencia requerida
-
-- Resumen de la variante A y de la variante B, sin recortar.
-- Los valores impresos para `ChangeMode.BITMAP` y `BitmapConversionType.HALFTHRESHOLD` (valor y `typeof`).
-- El paso exacto donde aparece `Number expected` y su stack.
-- IHDR (depth y colorType) y pHYs del PNG resultante, si se produce.
+1. Cargar `spikes/a-png-1bit/` según `docs/spikes/GUIA-CARGA.md`.
+2. Ejecutar A1, A2 y A3, cada una con un archivo de salida distinto.
+3. Ejecutar B como control.
+4. Copiar los cuatro resúmenes y pegarlos en el ticket 01.
 
 ## Criterio para cerrar
 
-Solo con evidencia del usuario: identificar el paso, confirmar que la corrección funciona en Photoshop 2025, 0 píxeles distintos del patrón, IHDR depth=1/colorType=0 y pHYs consistente con 300 dpi. Sin eso, sigue pendiente.
+Solo con evidencia del usuario: alguna variante termina `[OK]` en la conversión, IHDR depth=1/colorType=0, pHYs consistente con 300 dpi y píxeles distintos documentados. Sin eso, sigue pendiente.

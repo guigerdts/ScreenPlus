@@ -1,8 +1,8 @@
 // EXENCIÓN DE SPIKE: sonda desechable fuera de src/; no se promueve a producto.
 // VERIFICADO: los entrypoints UXP usan require('photoshop') / require('uxp');
 // la regla "ES modules" de AGENTS.md rige src/, no estos plugins de prueba.
-// SUPUESTO: la conversión a Bitmap con HALFTHRESHOLD es la causa probable del
-// error "NAPI API failure: Number expected"; se miden dos variantes desde el panel.
+// VERIFICADO: BitmapConversionOptions.resolution es number con default 72.
+// SUPUESTO: el valor numérico esperado por method no está documentado; se prueban variantes.
 const { app, core, action, imaging, constants } = require('photoshop');
 const { storage, entrypoints } = require('uxp');
 const fs = require('fs');
@@ -10,6 +10,8 @@ const fs = require('fs');
 const WIDTH_PX = 120;
 const HEIGHT_PX = 80;
 const TARGET_DPI = 300;
+const DEFAULT_RESOLUTION_DPI = 72;
+const METROS_POR_PULGADA = 0.0254;
 const BORDER_PX = 2;
 const GRAYSCALE_COMPONENTS = 1;
 const BLACK = 0;
@@ -18,6 +20,9 @@ const WHITE = 255;
 const out = document.getElementById('out');
 let lines = [];
 let resultados = [];
+let ultimoPng = null;
+let ultimosDistintos = null;
+let ultimaVariante = '';
 
 function log(texto) {
   lines.push(String(texto));
@@ -60,6 +65,26 @@ async function paso(etiqueta, fn, detalles = []) {
   }
 }
 
+function logOpciones(opciones) {
+  if (!opciones) {
+    log('   opciones: ausentes');
+    return;
+  }
+  Object.entries(opciones).forEach(([clave, valor]) => {
+    log(`   opción ${clave}: ${typeof valor === 'number'
+      ? valorNumerico(clave, valor)
+      : valorSimple(clave, valor)}`);
+  });
+}
+
+function opcionesVariante(variante) {
+  const method = constants.BitmapConversionType.HALFTHRESHOLD;
+  if (variante === 'A1') return { method };
+  if (variante === 'A2') return { method, resolution: TARGET_DPI };
+  if (variante === 'A3') return { method, resolution: DEFAULT_RESOLUTION_DPI };
+  return null;
+}
+
 function resumen() {
   log('RESUMEN');
   resultados.forEach((resultado, indice) => {
@@ -68,6 +93,16 @@ function resumen() {
   });
   const ok = resultados.filter((resultado) => resultado.estado === 'OK').length;
   log(`Total: ${ok} OK, ${resultados.length - ok} ERROR`);
+  const ihdr = ultimoPng && ultimoPng.ihdr;
+  const phys = ultimoPng && ultimoPng.phys;
+  const es1Bit = ihdr && ihdr.profundidadBits === 1 && ihdr.tipoColor === 0;
+  const dpi = phys && phys.unidad === 1 && Number.isFinite(phys.xPxPorM)
+    ? Math.round(phys.xPxPorM * METROS_POR_PULGADA)
+    : null;
+  log(`Variante: ${ultimaVariante}`);
+  log(`¿PNG de 1 bit? ${es1Bit ? 'SÍ' : 'NO'} — profundidad=${ihdr ? ihdr.profundidadBits : 'no disponible'}, tipoColor=${ihdr ? ihdr.tipoColor : 'no disponible'}`);
+  log(`Resolución: ${dpi === null ? 'no disponible' : dpi + ' dpi'} — pHYs x=${phys ? phys.xPxPorM : 'no disponible'} px/m, unidad=${phys ? phys.unidad : 'no disponible'}`);
+  log(`Píxeles distintos del patrón: ${ultimosDistintos === null ? 'no disponible' : ultimosDistintos} de ${WIDTH_PX * HEIGHT_PX}`);
   log('SPIKE PENDIENTE: pegar este texto en .scratch/screenplus-mvp/issues/01-spike-a-export-1bit-png.md');
 }
 
@@ -100,14 +135,16 @@ function signature(buffer) {
   return 'PNG Valido';
 }
 
-// VERIFICADO: estructura de chunks PNG según W3C; se leen IHDR y pHYs, no se valida CRC.
+// VERIFICADO: IHDR y pHYs según W3C PNG; CRC no se valida.
 function describePng(buffer) {
-  const sig = signature(buffer);
-  if (sig !== 'PNG Valido') return sig;
+  const resultado = { estado: 'ERROR', ihdr: null, phys: null, mensaje: null };
+  const firma = signature(buffer);
+  if (firma !== 'PNG Valido') {
+    resultado.mensaje = firma;
+    return resultado;
+  }
   const view = new DataView(buffer);
   let offset = 8;
-  let ihdr = null;
-  let phys = null;
   while (offset + 12 <= view.byteLength) {
     const length = view.getUint32(offset);
     const type = String.fromCharCode(
@@ -116,30 +153,46 @@ function describePng(buffer) {
     );
     const start = offset + 8;
     if (type === 'IHDR' && length >= 13) {
-      ihdr = {
-        widthPx: view.getUint32(start),
-        heightPx: view.getUint32(start + 4),
-        depth: view.getUint8(start + 8),
-        colorType: view.getUint8(start + 9),
+      resultado.ihdr = {
+        anchoPx: view.getUint32(start),
+        altoPx: view.getUint32(start + 4),
+        profundidadBits: view.getUint8(start + 8),
+        tipoColor: view.getUint8(start + 9),
       };
     }
     if (type === 'pHYs' && length >= 9) {
-      phys = {
-        xPxPerM: view.getUint32(start),
-        yPxPerM: view.getUint32(start + 4),
-        unit: view.getUint8(start + 8),
+      resultado.phys = {
+        xPxPorM: view.getUint32(start),
+        yPxPorM: view.getUint32(start + 4),
+        unidad: view.getUint8(start + 8),
       };
     }
     offset = start + length + 4;
   }
-  return JSON.stringify({ ihdr, phys });
+  resultado.estado = 'OK';
+  return resultado;
 }
 
-function convertirBitmap(doc, variante) {
-  if (variante === 'B') return doc.changeMode(constants.ChangeMode.BITMAP);
-  return doc.changeMode(constants.ChangeMode.BITMAP, {
-    method: constants.BitmapConversionType.HALFTHRESHOLD,
-  });
+function logPng(meta) {
+  const ihdr = meta.ihdr;
+  const phys = meta.phys;
+  log(`IHDR: anchoPx=${ihdr ? ihdr.anchoPx : 'no disponible'}, ` +
+      `altoPx=${ihdr ? ihdr.altoPx : 'no disponible'}, ` +
+      `profundidadBits=${ihdr ? ihdr.profundidadBits : 'no disponible'}, ` +
+      `tipoColor=${ihdr ? ihdr.tipoColor : 'no disponible'}`);
+  log(`pHYs: xPxPorM=${phys ? phys.xPxPorM : 'no disponible'}, ` +
+      `yPxPorM=${phys ? phys.yPxPorM : 'no disponible'}, ` +
+      `unidad=${phys ? phys.unidad : 'no disponible'}`);
+  log(`Decodificación PNG: ${meta.estado}${meta.mensaje ? ' — ' + meta.mensaje : ''}`);
+}
+
+async function setResolutionFallback() {
+  await action.batchPlay([{
+    _obj: 'imageSize',
+    resolution: { _unit: 'densityUnit', _value: TARGET_DPI },
+    _options: { dialogs: false },
+  }], {});
+  log(`Resolución tras fallback: ${app.activeDocument.resolution} dpi`);
 }
 
 entrypoints.setup({
@@ -151,12 +204,17 @@ document.getElementById('copy').addEventListener('click', () => {
   navigator.clipboard.writeText(lines.join('\n'));
 });
 
-document.getElementById('runA').addEventListener('click', () => ejecutar('A'));
-document.getElementById('runB').addEventListener('click', () => ejecutar('B'));
+['A1', 'A2', 'A3', 'B'].forEach((variante) => {
+  const boton = document.getElementById('run' + variante);
+  if (boton) boton.addEventListener('click', () => ejecutar(variante));
+});
 
 async function ejecutar(variante) {
   lines = [];
   resultados = [];
+  ultimoPng = null;
+  ultimosDistintos = null;
+  ultimaVariante = variante;
   out.textContent = '';
   log(`Variante ${variante} — diagnóstico paso a paso`);
   log(valorSimple('ChangeMode.BITMAP', constants.ChangeMode.BITMAP));
@@ -172,7 +230,7 @@ async function ejecutar(variante) {
   const entry = seleccion.valor;
 
   try {
-    await core.executeAsModal(async () => {
+    await core.executeAsModal(async (executionContext) => {
       const creado = await paso('crear documento', async () => {
         return app.documents.add({
           width: WIDTH_PX,
@@ -193,16 +251,14 @@ async function ejecutar(variante) {
       }
       const doc = creado.valor;
       log(`Documento: ${doc.width}x${doc.height} px, ${doc.resolution} dpi, modo=${doc.mode}`);
+      const suspensionID = executionContext.hostControl.suspendHistory({
+        documentID: doc.id,
+        name: 'ScreenPlus Spike A diagnóstico',
+      });
+      try {
 
       if (doc.resolution !== TARGET_DPI) {
-        await paso('fallback imageSize', async () => {
-          await action.batchPlay([{
-            _obj: 'imageSize',
-            resolution: { _unit: 'densityUnit', _value: TARGET_DPI },
-            _options: { dialogs: false },
-          }], {});
-          log(`Resolución tras fallback: ${app.activeDocument.resolution} dpi`);
-        }, [valorNumerico('resolution', TARGET_DPI)]);
+        await paso('fallback imageSize', setResolutionFallback, [valorNumerico('resolution', TARGET_DPI)]);
       }
 
       const patron = buildPatternBuffer();
@@ -229,7 +285,6 @@ async function ejecutar(variante) {
             imageData: datos.valor,
             replace: true,
             targetBounds: { left: 0, top: 0 },
-            commandName: 'ScreenPlus Spike A pattern',
           });
         }, [
           valorNumerico('documentID', doc.id),
@@ -239,20 +294,28 @@ async function ejecutar(variante) {
         ]);
       }
 
+      const opciones = opcionesVariante(variante);
       await paso(`convertir a Bitmap (variante ${variante})`, async () => {
-        await convertirBitmap(doc, variante);
-      }, [
-        valorSimple('mode', constants.ChangeMode.BITMAP),
-        valorSimple('method', variante === 'A' ? constants.BitmapConversionType.HALFTHRESHOLD : '(sin opciones)'),
-      ]);
+        if (opciones === null) await doc.changeMode(constants.ChangeMode.BITMAP);
+        else await doc.changeMode(constants.ChangeMode.BITMAP, opciones);
+      }, [valorSimple('mode', constants.ChangeMode.BITMAP), 'opciones enviadas:'].concat(
+        opciones ? Object.entries(opciones).map(([clave, valor]) => typeof valor === 'number'
+          ? valorNumerico(clave, valor)
+          : valorSimple(clave, valor)) : []
+      ));
+      logOpciones(opciones);
 
       await paso('saveAs.png', async () => {
+        log(`Antes de saveAs: modo=${doc.mode}, bitsPorCanal=${doc.bitsPerChannel}`);
+        log(valorNumerico('bitsPorCanal', doc.bitsPerChannel));
         await doc.saveAs.png(entry, {}, true);
         log(`Archivo: ${entry.nativePath}`);
       }, [valorSimple('asCopy', true)]);
 
       const reabierto = await paso('reabrir archivo', async () => app.open(entry));
       if (reabierto.ok) {
+        log(`Reabierto: modo=${reabierto.valor.mode}, bitsPorCanal=${reabierto.valor.bitsPerChannel}`);
+        log(valorNumerico('bitsPorCanal reabierto', reabierto.valor.bitsPerChannel));
         await paso('getPixels y comparación', async () => {
           const resultado = await imaging.getPixels({
             documentID: reabierto.valor.id,
@@ -264,6 +327,7 @@ async function ejecutar(variante) {
           for (let i = 0; i < patron.length; i++) {
             if (pixeles[i] !== patron[i]) distintos++;
           }
+          ultimosDistintos = distintos;
           log(`Píxeles distintos del patrón: ${distintos} de ${patron.length}`);
         }, [
           valorNumerico('documentID', reabierto.valor.id),
@@ -271,6 +335,9 @@ async function ejecutar(variante) {
           valorNumerico('sourceBounds.height', HEIGHT_PX),
           valorNumerico('componentSize', 8),
         ]);
+      }
+      } finally {
+        await executionContext.hostControl.resumeHistory(suspensionID, true);
       }
     }, { commandName: 'ScreenPlus Spike A diagnóstico' });
   } catch (error) {
@@ -281,7 +348,9 @@ async function ejecutar(variante) {
   const lectura = await paso('leer IHDR y pHYs', async () => {
     const bytes = await entry.read({ format: storage.formats.binary });
     log(valorNumerico('byteLength leído', bytes.byteLength));
-    return describePng(bytes);
+    ultimoPng = describePng(bytes);
+    logPng(ultimoPng);
+    return ultimoPng.estado;
   }, [valorSimple('format', 'storage.formats.binary')]);
 
   if (lectura.ok) {
