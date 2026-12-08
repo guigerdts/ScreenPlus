@@ -1,15 +1,15 @@
 // EXENCIÓN DE SPIKE: sonda desechable fuera de src/; no se promueve a producto.
 // VERIFICADO: los entrypoints UXP usan require('photoshop') / require('uxp');
 // la regla "ES modules" de AGENTS.md rige src/, no estos plugins de prueba.
-// VERIFICADO: getPixels/getData, PhotoshopImageData.dispose, putPixels,
-// Document.createPixelLayer, Layer.delete() y hostControl.suspendHistory/resumeHistory
-// existen en la documentación oficial de Adobe (executeAsModal).
-// SUPUESTO: los sourceBounds solicitados no se recortan y components=3/4.
+// VERIFICADO: imaging.getPixels/getData, dispose, putPixels, createPixelLayer,
+// Layer.delete() y hostControl.suspendHistory/resumeHistory están documentados.
+// SUPUESTO: los sourceBounds no se recortan; getData sigue válido tras dispose.
 const { app, core, imaging } = require('photoshop');
 const { entrypoints } = require('uxp');
 const os = require('os');
 
 const TILE_SIZES_PX = [256, 512, 1024];
+const REPETICIONES = 3;
 const DEFAULT_COMPONENTS = 3;
 const out = document.getElementById('out');
 let lines = [];
@@ -31,9 +31,16 @@ function now() {
     : Date.now();
 }
 
+function mediana(valores) {
+  const ordenados = [...valores].sort((a, b) => a - b);
+  const mitad = Math.floor(ordenados.length / 2);
+  return ordenados.length % 2 === 1
+    ? ordenados[mitad]
+    : (ordenados[mitad - 1] + ordenados[mitad]) / 2;
+}
+
 // VERIFICADO: os.freemem() y os.totalmem() están documentados en UXP.
-// Miden memoria del sistema, no heap del plugin.
-// SUPUESTO: no se fuerza GC; las diferencias pueden incluir caché de Photoshop.
+// Miden memoria del sistema, no heap del plugin; SUPUESTO: no se fuerza GC.
 function memoryLabel() {
   return `libre=${os.freemem()} bytes, total=${os.totalmem()} bytes`;
 }
@@ -51,7 +58,7 @@ function describeMode(doc) {
   return { etiqueta: 'RGB', colorSpace: 'RGB', componentSizeBits, bitsPorCanal };
 }
 
-// VERIFICADO: el cronómetro envuelve getPixels Y getData, por lo que mide la copia real de bytes.
+// VERIFICADO: el cronómetro envuelve getPixels Y getData.
 async function readTile(doc, xPx, yPx, widthPx, heightPx, componentSizeBits) {
   const result = await imaging.getPixels({
     documentID: doc.id,
@@ -93,13 +100,12 @@ function compareRowPairs(top, bottom, widthPx, components, topRow, bottomRow) {
 }
 
 function resumen() {
-  log('RESUMEN ACUMULADO');
-  log('modo | tesela_px | lecturas | lectura_ms | lectura_ms/tesela | escritura_ms | escritura_ms/tesela | costuras | libre_inicio_bytes | libre_fin_bytes | delta_bytes');
+  log('RESUMEN ACUMULADO (medianas de 3 repeticiones)');
+  log('modo | tesela_px | reps | lectura_ms_med | escritura_ms_med | delta_bytes_med | costuras');
   historial.forEach((fila) => {
-    log(`${fila.modo} | ${fila.tamanoPx} | ${fila.lecturas} | ${fila.lecturaMs.toFixed(1)} | ` +
-        `${fila.lecturaPorTesela.toFixed(2)} | ${fila.escrituraMs.toFixed(1)} | ` +
-        `${fila.escrituraPorTesela.toFixed(2)} | ${fila.costuras} | ${fila.libreInicio} | ` +
-        `${fila.libreFin} | ${fila.deltaBytes}`);
+    log(`${fila.modo} | ${fila.tamanoPx} | ${fila.reps} | ` +
+        `${fila.lecturaMed.toFixed(1)} | ${fila.escrituraMed.toFixed(1)} | ` +
+        `${fila.deltaMed} | ${fila.costuras}`);
   });
   log('SPIKE PENDIENTE: pegar este resumen en .scratch/screenplus-mvp/issues/02-spike-b-imaging-tiles.md');
 }
@@ -114,8 +120,6 @@ document.getElementById('copy').addEventListener('click', () => {
 });
 
 document.getElementById('run').addEventListener('click', async () => {
-  lines = [];
-  out.textContent = '';
   const doc = app.activeDocument;
   if (!doc) {
     log('ERROR: no hay documento abierto en Photoshop.');
@@ -132,110 +136,114 @@ document.getElementById('run').addEventListener('click', async () => {
     await core.executeAsModal(async (executionContext) => {
       const suspensionID = executionContext.hostControl.suspendHistory({
         documentID: doc.id,
-        name: 'Spike B escritura por teselas',
+        name: 'Spike B lectura y escritura',
       });
       try {
         for (const sizePx of TILE_SIZES_PX) {
-        const libreInicio = os.freemem();
-        const capaEscritura = await doc.createPixelLayer({
-          name: 'Spike B escritura ' + sizePx,
-          fillNeutral: true,
-        });
-        const inicioTamano = now();
-        let lecturas = 0;
-        let lecturaMs = 0;
-        let escrituraMs = 0;
-        let costuras = 0;
-        let filaAnterior = null;
+          const lecturasMs = [];
+          const escriturasMs = [];
+          const deltasBytes = [];
+          let lecturas = 0;
+          let costuras = 0;
 
-        for (let yPx = 0; yPx < doc.height; yPx += sizePx) {
-          const filaActual = [];
-          let anteriorEnFila = null;
-          const tileHeightPx = Math.min(sizePx, doc.height - yPx);
+          for (let repeticion = 1; repeticion <= REPETICIONES; repeticion++) {
+            const libreInicio = os.freemem();
+            const capaEscritura = await doc.createPixelLayer({
+              name: `Spike B ${sizePx} rep ${repeticion}`,
+              fillNeutral: true,
+            });
+            const inicioRepeticion = now();
+            let lecturaMs = 0;
+            let escrituraMs = 0;
+            let filaAnterior = null;
 
-          for (let xPx = 0; xPx < doc.width; xPx += sizePx) {
-            const tileWidthPx = Math.min(sizePx, doc.width - xPx);
-            const inicioLectura = now();
-            const tesela = await readTile(doc, xPx, yPx, tileWidthPx, tileHeightPx, modo.componentSizeBits);
-            lecturaMs += now() - inicioLectura;
-            lecturas++;
+            for (let yPx = 0; yPx < doc.height; yPx += sizePx) {
+              const filaActual = [];
+              let anteriorEnFila = null;
+              const tileHeightPx = Math.min(sizePx, doc.height - yPx);
 
-            if (anteriorEnFila) {
-              const franja = await readTile(doc, xPx - 1, yPx, 2, tileHeightPx, modo.componentSizeBits);
-              costuras += compareColumnPairs(
-                franja.data, 2, anteriorEnFila.data, anteriorEnFila.widthPx,
-                tileHeightPx, tesela.components, 0, anteriorEnFila.widthPx - 1
-              );
-              costuras += compareColumnPairs(
-                franja.data, 2, tesela.data, tileWidthPx,
-                tileHeightPx, tesela.components, 1, 0
-              );
-              franja.imageData.dispose();
+              for (let xPx = 0; xPx < doc.width; xPx += sizePx) {
+                const tileWidthPx = Math.min(sizePx, doc.width - xPx);
+                const inicioLectura = now();
+                const tesela = await readTile(doc, xPx, yPx, tileWidthPx, tileHeightPx, modo.componentSizeBits);
+                lecturaMs += now() - inicioLectura;
+                lecturas++;
+
+                if (anteriorEnFila) {
+                  const franja = await readTile(doc, xPx - 1, yPx, 2, tileHeightPx, modo.componentSizeBits);
+                  costuras += compareColumnPairs(
+                    franja.data, 2, anteriorEnFila.data, anteriorEnFila.widthPx,
+                    tileHeightPx, tesela.components, 0, anteriorEnFila.widthPx - 1
+                  );
+                  costuras += compareColumnPairs(
+                    franja.data, 2, tesela.data, tileWidthPx,
+                    tileHeightPx, tesela.components, 1, 0
+                  );
+                  franja.imageData.dispose();
+                }
+
+                if (filaAnterior && filaAnterior[xPx]) {
+                  const franja = await readTile(doc, xPx, yPx - 1, tileWidthPx, 2, modo.componentSizeBits);
+                  const arriba = filaAnterior[xPx];
+                  costuras += compareRowPairs(
+                    franja.data, arriba.data,
+                    tileWidthPx, tesela.components, 0, arriba.heightPx - 1
+                  );
+                  costuras += compareRowPairs(
+                    franja.data, tesela.data,
+                    tileWidthPx, tesela.components, 1, 0
+                  );
+                  franja.imageData.dispose();
+                }
+
+                const imagenEscritura = await imaging.createImageDataFromBuffer(tesela.data, {
+                  width: tileWidthPx,
+                  height: tileHeightPx,
+                  components: tesela.components,
+                  chunky: true,
+                  colorSpace: modo.colorSpace,
+                });
+                const inicioEscritura = now();
+                await imaging.putPixels({
+                  documentID: doc.id,
+                  layerID: capaEscritura.id,
+                  imageData: imagenEscritura,
+                  replace: true,
+                  targetBounds: { left: xPx, top: yPx },
+                });
+                escrituraMs += now() - inicioEscritura;
+                imagenEscritura.dispose();
+                tesela.imageData.dispose();
+
+                filaActual[xPx] = { data: tesela.data, widthPx: tileWidthPx, heightPx: tileHeightPx };
+                anteriorEnFila = filaActual[xPx];
+              }
+              filaAnterior = filaActual;
             }
 
-            if (filaAnterior && filaAnterior[xPx]) {
-              const franja = await readTile(doc, xPx, yPx - 1, tileWidthPx, 2, modo.componentSizeBits);
-              const arriba = filaAnterior[xPx];
-              costuras += compareRowPairs(
-                franja.data, arriba.data,
-                tileWidthPx, tesela.components, 0, arriba.heightPx - 1
-              );
-              costuras += compareRowPairs(
-                franja.data, tesela.data,
-                tileWidthPx, tesela.components, 1, 0
-              );
-              franja.imageData.dispose();
-            }
-
-            const imagenEscritura = await imaging.createImageDataFromBuffer(tesela.data, {
-              width: tileWidthPx,
-              height: tileHeightPx,
-              components: tesela.components,
-              chunky: true,
-              colorSpace: modo.colorSpace,
-            });
-            const inicioEscritura = now();
-            await imaging.putPixels({
-              documentID: doc.id,
-              layerID: capaEscritura.id,
-              imageData: imagenEscritura,
-              replace: true,
-              targetBounds: { left: xPx, top: yPx },
-            });
-            escrituraMs += now() - inicioEscritura;
-            imagenEscritura.dispose();
-            // SUPUESTO: getData devuelve una copia tipada que sigue siendo válida
-            // después de liberar el PhotoshopImageData con dispose().
-            tesela.imageData.dispose();
-
-            filaActual[xPx] = { data: tesela.data, widthPx: tileWidthPx, heightPx: tileHeightPx };
-            anteriorEnFila = filaActual[xPx];
+            const libreFin = os.freemem();
+            capaEscritura.delete();
+            lecturasMs.push(lecturaMs);
+            escriturasMs.push(escrituraMs);
+            deltasBytes.push(libreFin - libreInicio);
+            log(`Tesela ${sizePx}px rep ${repeticion}: ${lecturas} lecturas, ` +
+                `lectura=${lecturaMs.toFixed(1)} ms, escritura=${escrituraMs.toFixed(1)} ms, ` +
+                `delta=${libreFin - libreInicio} bytes, ${(now() - inicioRepeticion).toFixed(1)} ms totales`);
           }
-          filaAnterior = filaActual;
-        }
 
-        const libreFin = os.freemem();
-        capaEscritura.delete();
-        const fila = {
-          modo: modo.etiqueta,
-          tamanoPx: sizePx,
-          lecturas,
-          lecturaMs,
-          lecturaPorTesela: lecturaMs / Math.max(lecturas, 1),
-          escrituraMs,
-          escrituraPorTesela: escrituraMs / Math.max(lecturas, 1),
-          costuras,
-          libreInicio,
-          libreFin,
-          deltaBytes: libreFin - libreInicio,
-        };
-        historial.push(fila);
-        log(`Tesela ${sizePx}px: ${lecturas} lecturas, lectura=${fila.lecturaMs.toFixed(1)} ms ` +
-            `(${fila.lecturaPorTesela.toFixed(2)} ms/tesela), escritura=${fila.escrituraMs.toFixed(1)} ms ` +
-            `(${fila.escrituraPorTesela.toFixed(2)} ms/tesela), costuras=${costuras}, ` +
-            `${(now() - inicioTamano).toFixed(1)} ms totales, ` +
-            `libreInicio=${libreInicio}, libreFin=${libreFin}, delta=${fila.deltaBytes} bytes`);
-      }
+          const fila = {
+            modo: modo.etiqueta,
+            tamanoPx: sizePx,
+            reps: REPETICIONES,
+            lecturaMed: mediana(lecturasMs),
+            escrituraMed: mediana(escriturasMs),
+            deltaMed: mediana(deltasBytes),
+            costuras,
+          };
+          historial.push(fila);
+          log(`Mediana tesela ${sizePx}px: lectura=${fila.lecturaMed.toFixed(1)} ms, ` +
+              `escritura=${fila.escrituraMed.toFixed(1)} ms, delta=${fila.deltaMed} bytes`);
+        }
       } finally {
         await executionContext.hostControl.resumeHistory(suspensionID, true);
       }

@@ -24,7 +24,7 @@
 - **B**: `changeMode(BITMAP)` sin opciones; prueba de control, fallo esperado.
 - **A3 vía batchPlay**: descriptor `imageMode` con `mode` enumerado; SUPUESTO porque la forma exacta del descriptor no está documentada. [VERIFICADO: `batchPlay` acepta descriptores; SUPUESTO: este descriptor concreto]
 
-Cada botón registra el tipo y valor de **todas** las opciones enviadas. El panel muestra siempre IHDR y pHYs decodificados, el modo y profundidad del documento antes de `saveAs` y del documento reabierto, y un resumen final con:
+Cada botón registra el tipo y valor de **todas** las opciones enviadas. Los resultados se acumulan entre variantes; **Copiar resultados** copia el bloque completo y **Guardar resultados en archivo** usa un selector para escribirlo como `.txt`. Toda ruta con nombre de usuario se sanitiza automáticamente a `<USUARIO>` antes de mostrarse o copiarse. [VERIFICADO: implementación del spike] El panel muestra siempre IHDR y pHYs decodificados, el modo y profundidad del documento antes de `saveAs` y del documento reabierto, y un resumen final con:
 
 - ¿PNG de 1 bit? (depth=1 y colorType=0)
 - ¿A cuántos dpi? (pHYs × 0,0254 si unit=1)

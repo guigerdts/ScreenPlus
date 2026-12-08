@@ -56,3 +56,30 @@ SPIKE PENDIENTE: pegar este resumen en .scratch/screenplus-mvp/issues/02-spike-b
 - Las caídas siguientes son mucho menores (≈26 MB y ≈36 MB), lo que sugiere que el consumo fuerte ocurre en la primera corrida. [VERIFICADO: evidencia del usuario] La causa concreta sigue siendo SUPUESTO: caché de Photoshop, capa de prueba o buffers retenidos.
 - 512 px sigue siendo la mejor relación lectura/ms por tesela (1,47) y escritura/ms por tesela (0,85) en esta corrida; 1024 px es la más rápida en total pero peor por tesela. [VERIFICADO: evidencia del usuario]
 - Faltan RGB 8, CMYK 8 y gris 16 para cerrar el ticket. [VERIFICADO: alcance pendiente]
+
+## Tercera evidencia del usuario (íntegra): gris 8 bits
+
+```
+Tesela 256: 456 lecturas, lectura 683 ms, escritura 203 ms, delta -1818595328 bytes
+Tesela 512: 120 lecturas, lectura 210 ms, escritura 120 ms, delta -339238912 bytes
+Tesela 1024: 30 lecturas, lectura 111 ms, escritura 87 ms, delta +166191104 bytes
+```
+
+### Análisis
+
+- Rendimiento sobrado: incluso la peor combinación (256 px) tarda 683 ms de lectura y 203 ms de escritura en un documento de 4725×5906 px; no hay presión de tiempo para el MVP. [VERIFICADO: evidencia del usuario]
+- Bytes por tesela, calculados desde el tamaño de la celda y los componentes [VERIFICADO: aritmética; SUPUESTO: formatos no medidos todavía]:
+
+| Tesela | Gris 8 (1×1 B) | RGB 8 (3 B) | CMYK 8 (4 B) | Gris 16 (2 B) |
+| --- | --- | --- | --- | --- |
+| 256×256 | 65.536 B | 196.608 B | 262.144 B | 131.072 B |
+| 512×512 | 262.144 B | 786.432 B | 1.048.576 B | 524.288 B |
+| 1024×1024 | 1.048.576 B | 3.145.728 B | 4.194.304 B | 2.097.152 B |
+
+- Los deltas de memoria libre son inconsistentes en signo (−1,82 GB, −339 MB, +166 MB) y no son atribuibles al plugin sin medir el heap; pueden reflejar caché de Photoshop o liberación tardía. [SUPUESTO]
+- 1024 px fue la más rápida en lectura y escritura totales en esta corrida; la elección de tesela por defecto queda **ABIERTA** y debe decidirse con evidencia de CMYK y de 16 bits. [VERIFICADO: evidencia del usuario]
+- El plugin ahora repite cada tamaño 3 veces y reporta medianas para aislar la caché; esa evidencia aún no existe. [SUPUESTO: cambio implementado, sin resultados del usuario]
+
+## Criterio para cerrar
+
+Sigue pendiente hasta que haya evidencia con medianas en RGB 8, CMYK 8 y gris 16. No se marca resuelto.

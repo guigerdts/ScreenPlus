@@ -23,10 +23,25 @@ let resultados = [];
 let ultimoPng = null;
 let ultimosDistintos = null;
 let ultimaVariante = '';
+let historialVariantes = [];
+
+// VERIFICADO: sustitución local de rutas de usuario y correos antes de mostrar/copiar.
+function sanitizar(texto) {
+  return String(texto)
+    .replace(/([A-Za-z]:\\Users\\)[^\\]+/gi, '$1<USUARIO>')
+    .replace(/([A-Za-z]:\/Users\/)[^/]+/gi, '$1<USUARIO>')
+    .replace(/(\/Users\/)[^/]+/gi, '$1<USUARIO>')
+    .replace(/(\/home\/)[^/]+/gi, '$1<USUARIO>')
+    .replace(/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g, '<EMAIL>');
+}
+
+function textoParaCopiar() {
+  return sanitizar(lines.join('\n'));
+}
 
 function log(texto) {
-  lines.push(String(texto));
-  out.textContent = lines.join('\n');
+  lines.push(sanitizar(texto));
+  out.textContent = textoParaCopiar();
 }
 
 function errorText(error) {
@@ -104,6 +119,15 @@ function resumen() {
   log(`Resolución: ${dpi === null ? 'no disponible' : dpi + ' dpi'} — pHYs x=${phys ? phys.xPxPorM : 'no disponible'} px/m, unidad=${phys ? phys.unidad : 'no disponible'}`);
   log(`Píxeles distintos del patrón: ${ultimosDistintos === null ? 'no disponible' : ultimosDistintos} de ${WIDTH_PX * HEIGHT_PX}`);
   log('SPIKE PENDIENTE: pegar este texto en .scratch/screenplus-mvp/issues/01-spike-a-export-1bit-png.md');
+}
+
+function logTablaAcumulada() {
+  log('TABLA ACUMULADA DE VARIANTES');
+  log('variante | conversión | profundidad_IHDR | tipo_color_IHDR | dpi_por_pHYs | píxeles_distintos');
+  historialVariantes.forEach((fila) => {
+    log(`${fila.variante} | ${fila.conversion} | ${fila.profundidadBits} | ` +
+        `${fila.tipoColor} | ${fila.dpi} | ${fila.distintos}`);
+  });
 }
 
 // SUPUESTO: patrón conocido y determinista, diseñado para esta sonda.
@@ -201,7 +225,23 @@ entrypoints.setup({
 });
 
 document.getElementById('copy').addEventListener('click', () => {
-  navigator.clipboard.writeText(lines.join('\n'));
+  navigator.clipboard.writeText(textoParaCopiar());
+});
+
+document.getElementById('save').addEventListener('click', async () => {
+  try {
+    const archivo = await storage.localFileSystem.getFileForSaving(
+      'screenplus-spike-a-resultados.txt', { types: ['txt'] }
+    );
+    if (!archivo) {
+      log('Guardar cancelado por el usuario.');
+      return;
+    }
+    const escritos = await archivo.write(textoParaCopiar(), { format: storage.formats.utf8 });
+    log(`Resultados guardados: ${archivo.nativePath} (${escritos} bytes)`);
+  } catch (error) {
+    log(`ERROR al guardar resultados: ${errorText(error)}`);
+  }
 });
 
 ['A1', 'A2', 'A3', 'B', 'BP'].forEach((variante) => {
@@ -210,12 +250,11 @@ document.getElementById('copy').addEventListener('click', () => {
 });
 
 async function ejecutar(variante) {
-  lines = [];
   resultados = [];
   ultimoPng = null;
   ultimosDistintos = null;
   ultimaVariante = variante;
-  out.textContent = '';
+  if (lines.length) log('\n=== Nueva ejecución ===');
   log(`Variante ${variante} — diagnóstico paso a paso`);
   log(valorSimple('ChangeMode.BITMAP', constants.ChangeMode.BITMAP));
   log(valorSimple('BitmapConversionType.HALFTHRESHOLD', constants.BitmapConversionType.HALFTHRESHOLD));
@@ -376,4 +415,23 @@ async function ejecutar(variante) {
   }
 
   resumen();
+
+  const conversion = resultados.find((resultado) => resultado.etiqueta.startsWith('convertir a Bitmap'));
+  const ihdr = ultimoPng && ultimoPng.ihdr;
+  const phys = ultimoPng && ultimoPng.phys;
+  const dpi = phys && phys.unidad === 1 && Number.isFinite(phys.xPxPorM)
+    ? Math.round(phys.xPxPorM * METROS_POR_PULGADA)
+    : 'no disponible';
+  const fila = {
+    variante,
+    conversion: conversion ? conversion.estado : 'no ejecutado',
+    profundidadBits: ihdr ? ihdr.profundidadBits : 'no disponible',
+    tipoColor: ihdr ? ihdr.tipoColor : 'no disponible',
+    dpi,
+    distintos: ultimosDistintos === null ? 'no disponible' : ultimosDistintos,
+  };
+  const indice = historialVariantes.findIndex((entrada) => entrada.variante === variante);
+  if (indice >= 0) historialVariantes[indice] = fila;
+  else historialVariantes.push(fila);
+  logTablaAcumulada();
 }
