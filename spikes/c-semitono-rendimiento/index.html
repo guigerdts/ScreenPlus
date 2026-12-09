@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <title>Spike C - Semitono</title>
+  <style>
+    html, body { margin: 0; padding: 0; }
+    body { box-sizing: border-box; padding: 6px; background: #2b2b2b; color: #eeeeee; font: 12px sans-serif; overflow-x: hidden; }
+    .top { position: sticky; top: 0; z-index: 2; background: #2b2b2b; padding-bottom: 6px; }
+    h1 { font-size: 12px; margin: 0 0 6px; }
+    button { display: block; width: 100%; box-sizing: border-box; height: 30px; min-height: 30px; max-height: 32px; line-height: 14px; padding: 4px 8px; margin: 0 0 4px; font: 12px sans-serif; color: #ffffff; background: #4a4a4a; border: 1px solid #888; border-radius: 2px; white-space: normal; overflow: hidden; word-break: break-word; text-align: left; }
+    textarea { display: block; width: 100%; box-sizing: border-box; height: 180px; background: #1e1e1e; color: #eeeeee; border: 1px solid #666; font: 11px monospace; padding: 6px; overflow: auto; resize: none; }
+    #estado { min-height: 14px; margin: 4px 0 6px; color: #eeeeee; word-break: break-word; }
+  </style>
+</head>
+<body>
+  <div class="top">
+    <h1>Spike C — cómputo de semitono</h1>
+    <button id="copy">Copiar resultados</button>
+    <button id="selectAll">Seleccionar todo</button>
+    <button id="save">Guardar resultados en archivo</button>
+    <div id="estado">Sonda de cómputo puro; sin Photoshop.</div>
+  </div>
+  <button id="run">Medir 1024x1024 (4 variantes)</button>
+  <textarea id="out" readonly>Sin ejecutar. Spike pendiente.</textarea>
+  <script src="index.js"></script>
+</body>
+</html>

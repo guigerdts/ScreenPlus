@@ -6,6 +6,8 @@
 const { app, core, action, imaging, constants } = require('photoshop');
 const { storage, entrypoints } = require('uxp');
 const fs = require('fs');
+// VERIFICADO: UXP v6.5+ permite rutas relativas en require.
+const patronCompartido = require('./pattern.js');
 
 const WIDTH_PX = 120;
 const HEIGHT_PX = 80;
@@ -125,7 +127,7 @@ function resumen() {
   log(`Variante: ${ultimaVariante}`);
   log(`¿PNG de 1 bit? ${es1Bit ? 'SÍ' : 'NO'} — profundidad=${ihdr ? ihdr.profundidadBits : 'no disponible'}, tipoColor=${ihdr ? ihdr.tipoColor : 'no disponible'}`);
   log(`Resolución: ${dpi === null ? 'no disponible' : dpi + ' dpi'} — pHYs x=${phys ? phys.xPxPorM : 'no disponible'} px/m, unidad=${phys ? phys.unidad : 'no disponible'}`);
-  log(`Píxeles distintos del patrón: ${ultimosDistintos === null ? 'no disponible' : ultimosDistintos} de ${WIDTH_PX * HEIGHT_PX}`);
+  log(`Fidelidad de píxeles: ${ultimosDistintos === null ? 'NO VERIFICADO' : `${ultimosDistintos} de ${WIDTH_PX * HEIGHT_PX} distintos`}`);
   log('SPIKE PENDIENTE: pegar este texto en .scratch/screenplus-mvp/issues/01-spike-a-export-1bit-png.md');
 }
 
@@ -138,36 +140,29 @@ function logTablaAcumulada() {
   });
 }
 
-// SUPUESTO: patrón conocido, determinista y con valores SOLO 0 o 255.
-// Incluye bordes, líneas de 1 px, cuadrícula y bloque de punteado regular.
-function patternValueAt(xPx, yPx, anchoPx, altoPx) {
-  if (xPx < BORDER_PX || yPx < BORDER_PX ||
-      xPx >= anchoPx - BORDER_PX || yPx >= altoPx - BORDER_PX) return BLACK;
-  if (xPx % 16 === 0 || yPx % 12 === 0) return BLACK;
-  if (xPx >= 10 && xPx < 30 && yPx >= 10 && yPx < 30) return BLACK;
-  if (xPx >= 40 && xPx < 80 && yPx >= 10 && yPx < 50 && (xPx + yPx) % 8 === 0) return BLACK;
-  return WHITE;
-}
-
 function buildPatternBuffer(anchoPx = WIDTH_PX, altoPx = HEIGHT_PX) {
-  const buffer = new Uint8Array(anchoPx * altoPx * GRAYSCALE_COMPONENTS);
-  for (let yPx = 0; yPx < altoPx; yPx++) {
-    for (let xPx = 0; xPx < anchoPx; xPx++) {
-      buffer[(yPx * anchoPx + xPx) * GRAYSCALE_COMPONENTS] = patternValueAt(xPx, yPx, anchoPx, altoPx);
-    }
-  }
-  return buffer;
+  return patronCompartido.buildPatternBuffer(anchoPx, altoPx, BORDER_PX);
 }
 
 function buildPatternTile(xPx, yPx, widthPx, heightPx, anchoPx, altoPx) {
-  const buffer = new Uint8Array(widthPx * heightPx * GRAYSCALE_COMPONENTS);
-  for (let fila = 0; fila < heightPx; fila++) {
-    for (let columna = 0; columna < widthPx; columna++) {
-      buffer[(fila * widthPx + columna) * GRAYSCALE_COMPONENTS] =
-        patternValueAt(xPx + columna, yPx + fila, anchoPx, altoPx);
-    }
+  return patronCompartido.buildPatternTile(xPx, yPx, widthPx, heightPx, anchoPx, altoPx, BORDER_PX);
+}
+
+const BASE64_ALFABETO = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
+
+// VERIFICADO: codificación base64 pura en JS, sin Buffer/btoa (UXP no los garantiza).
+function bytesABase64(bytes) {
+  let salida = '';
+  for (let i = 0; i < bytes.length; i += 3) {
+    const a = bytes[i];
+    const b = i + 1 < bytes.length ? bytes[i + 1] : 0;
+    const c = i + 2 < bytes.length ? bytes[i + 2] : 0;
+    const n = (a << 16) | (b << 8) | c;
+    salida += BASE64_ALFABETO[(n >> 18) & 63] + BASE64_ALFABETO[(n >> 12) & 63];
+    salida += i + 1 < bytes.length ? BASE64_ALFABETO[(n >> 6) & 63] : '=';
+    salida += i + 2 < bytes.length ? BASE64_ALFABETO[n & 63] : '=';
   }
-  return buffer;
+  return salida;
 }
 
 function signature(buffer) {
@@ -231,13 +226,16 @@ function logPng(meta) {
   log(`Decodificación PNG: ${meta.estado}${meta.mensaje ? ' — ' + meta.mensaje : ''}`);
 }
 
-async function setResolutionFallback() {
+async function setResolutionFallback(doc) {
+  // SUPUESTO: el descriptor imageSize acepta _target con _ref=_id del documento;
+  // se dirige al documento creado, nunca a app.activeDocument genérico.
   await action.batchPlay([{
     _obj: 'imageSize',
+    _target: { _ref: 'document', _id: doc.id },
     resolution: { _unit: 'densityUnit', _value: TARGET_DPI },
     _options: { dialogs: false },
   }], {});
-  log(`Resolución tras fallback: ${app.activeDocument.resolution} dpi`);
+  log(`Fallback imageSize aplicado al documento id=${doc.id}`);
 }
 
 entrypoints.setup({
@@ -395,7 +393,7 @@ async function ejecutar(variante) {
       try {
 
       if (doc.resolution !== TARGET_DPI) {
-        await paso('fallback imageSize', setResolutionFallback, [valorNumerico('resolution', TARGET_DPI)]);
+        await paso('fallback imageSize', () => setResolutionFallback(doc), [valorNumerico('resolution', TARGET_DPI)]);
       }
 
       const patron = buildPatternBuffer();
@@ -498,13 +496,20 @@ async function ejecutar(variante) {
     log(`   stack: ${stackText(error)}`);
   }
 
+  let bytesPng = null;
   const lectura = await paso('leer IHDR y pHYs', async () => {
-    const bytes = await entry.read({ format: storage.formats.binary });
-    log(valorNumerico('byteLength leído', bytes.byteLength));
-    ultimoPng = describePng(bytes);
+    bytesPng = await entry.read({ format: storage.formats.binary });
+    log(valorNumerico('byteLength leído', bytesPng.byteLength));
+    ultimoPng = describePng(bytesPng);
     logPng(ultimoPng);
     return ultimoPng.estado;
   }, [valorSimple('format', 'storage.formats.binary')]);
+
+  if (lectura.ok && variante === 'A2' && bytesPng) {
+    log('--- INICIO BASE64 PNG A2 ---');
+    log(bytesABase64(new Uint8Array(bytesPng)));
+    log('--- FIN BASE64 PNG A2 ---');
+  }
 
   if (lectura.ok) {
     await paso('fs.writeFile de respaldo', async () => {
@@ -528,7 +533,7 @@ async function ejecutar(variante) {
     profundidadBits: ihdr ? ihdr.profundidadBits : 'no disponible',
     tipoColor: ihdr ? ihdr.tipoColor : 'no disponible',
     dpi,
-    distintos: ultimosDistintos === null ? 'no disponible' : ultimosDistintos,
+    distintos: ultimosDistintos === null ? 'NO VERIFICADO' : ultimosDistintos,
   };
   const indice = historialVariantes.findIndex((entrada) => entrada.variante === variante);
   if (indice >= 0) historialVariantes[indice] = fila;
@@ -562,11 +567,15 @@ async function ejecutarEscalaReal() {
       try {
         const inicioPatron = now();
         let escrituras = 0;
+        let generacionMs = 0;
+        let putMs = 0;
         for (let yPx = 0; yPx < doc.height; yPx += TILE_REAL_PX) {
           for (let xPx = 0; xPx < doc.width; xPx += TILE_REAL_PX) {
             const widthPx = Math.min(TILE_REAL_PX, doc.width - xPx);
             const heightPx = Math.min(TILE_REAL_PX, doc.height - yPx);
+            const inicioGenerar = now();
             const buffer = buildPatternTile(xPx, yPx, widthPx, heightPx, doc.width, doc.height);
+            generacionMs += now() - inicioGenerar;
             const imageData = await imaging.createImageDataFromBuffer(buffer, {
               width: widthPx,
               height: heightPx,
@@ -575,6 +584,7 @@ async function ejecutarEscalaReal() {
               colorSpace: 'Grayscale',
               colorProfile: 'Gray Gamma 2.2',
             });
+            const inicioPut = now();
             await imaging.putPixels({
               documentID: doc.id,
               layerID: doc.activeLayers[0].id,
@@ -582,11 +592,14 @@ async function ejecutarEscalaReal() {
               replace: true,
               targetBounds: { left: xPx, top: yPx },
             });
+            putMs += now() - inicioPut;
             imageData.dispose();
             escrituras++;
           }
         }
-        log(`Patrón por teselas: ${escrituras} putPixels, ${(now() - inicioPatron).toFixed(1)} ms`);
+        log(`Patrón por teselas: ${escrituras} putPixels; ` +
+            `generación JS=${generacionMs.toFixed(1)} ms; putPixels=${putMs.toFixed(1)} ms; ` +
+            `total etapa=${(now() - inicioPatron).toFixed(1)} ms`);
 
         const inicioConversion = now();
         await doc.changeMode(constants.ChangeMode.BITMAP, {
@@ -620,7 +633,7 @@ async function ejecutarEscalaReal() {
       profundidadBits: ihdr ? ihdr.profundidadBits : 'no disponible',
       tipoColor: ihdr ? ihdr.tipoColor : 'no disponible',
       dpi,
-      distintos: 'no verificado',
+      distintos: 'NO VERIFICADO',
     };
     const indice = historialVariantes.findIndex((entrada) => entrada.variante === 'A4');
     if (indice >= 0) historialVariantes[indice] = fila;

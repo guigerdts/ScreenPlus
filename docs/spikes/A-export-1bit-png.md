@@ -40,3 +40,17 @@ Cada botón registra el tipo y valor de **todas** las opciones enviadas. Los res
 ## Criterio para cerrar
 
 Solo con evidencia del usuario: alguna variante termina `[OK]` en la conversión, IHDR depth=1/colorType=0, pHYs consistente con 300 dpi y píxeles distintos documentados. Sin eso, sigue pendiente.
+
+## Verificación en Node (sin Photoshop)
+
+1. Ejecutar la variante A2 en el panel y copiar el bloque entre `--- INICIO BASE64 PNG A2 ---` y `--- FIN BASE64 PNG A2 ---`.
+2. Pegar ese bloque en `base64-a2.txt` (fuera del repo o en un path ignorado).
+3. Ejecutar:
+
+```bash
+node scripts/verificar-fidelidad.js base64-a2.txt
+```
+
+También funciona con stdin: `cat base64-a2.txt | node scripts/verificar-fidelidad.js`.
+
+El script usa `pngjs` (devDependency) y `spikes/a-png-1bit/pattern.js`. Sin base64 real del usuario **no se marca nada resuelto**. El patrón está en `pattern.js`, compartido por el plugin y Node. [VERIFICADO: implementación]

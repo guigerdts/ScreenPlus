@@ -131,3 +131,31 @@ Mediciones previas en gris 8 bits: 1024 px lectura 111 ms, escritura 87 ms.
 ## Criterio para cerrar actualizado
 
 Sigue pendiente; se añadieron 2048, 4096 y lectura completa para ampliar la curva, pero faltan resultados del usuario en gris 8 y RGB 8, además de CMYK/16 bits.
+
+## Sexta evidencia del usuario (íntegra): RGB 8 bits, 4725×5906
+
+```
+tesela | lectura_ms | escritura_ms | bytes por tesela
+256  | 5960 | 509 | 196608
+512  | 1742 | 463 | 786432
+1024 | 673  | 398 | 3145728
+2048 | 611  | 297 | 12582912
+4096 | 595  | 291 | 50331648
+
+Lectura completa en 1 llamada: 2115 ms, 83717550 bytes.
+Memoria libre inicial 2.90 GB de 17.02 GB; baja a 692 MB en la lectura completa. Deltas de memoria erráticos (-470 MB a +336 MB).
+CMYK y 16 bits: NO medidos.
+```
+
+### Análisis
+
+- Coste de `getPixels`: lectura total ≈ 12 ms fijos por llamada más ~0,6 s de carga útil; hay meseta desde 1024 px. [VERIFICADO: ajuste sobre la evidencia; SUPUESTO: forma funcional exacta]
+- Tesela por defecto propuesta: **1024**, configurable. [SUPUESTO: elegida por bytes por tesela (3 MiB) y meseta de tiempo; no por CMYK/16 bits]
+- Escritura cae de 509 ms (256) a 291 ms (4096): menos llamadas, más Bytes por llamada. [VERIFICADO: evidencia]
+- La lectura completa en una llamada tarda 2115 ms y baja la memoria libre a 692 MB; no es la vía recomendada por defecto. [VERIFICADO: evidencia]
+- Deltas erráticos y memoria libre del sistema: no atribuibles al plugin sin heap del proceso. [SUPUESTO]
+- CMYK y 16 bits NO medidos: no hay cambio de estado. [VERIFICADO: nota del usuario]
+
+## Criterio para cerrar actualizado
+
+Sigue pendiente; la elección de 1024 queda como propuesta SUPUESTA hasta medir CMYK/16 bits y confirmar la mesa de memoria.

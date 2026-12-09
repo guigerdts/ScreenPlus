@@ -1,0 +1,23 @@
+{
+  "id": "com.screenplus.spike.c.semitono",
+  "name": "ScreenPlus Spike C - Semitono",
+  "version": "0.1.0",
+  "main": "index.html",
+  "manifestVersion": 5,
+  "host": { "app": "PS", "minVersion": "23.3.0" },
+  "entrypoints": [
+    {
+      "type": "panel",
+      "id": "spikeC",
+      "label": { "default": "Spike C Semitono" },
+      "minimumSize": { "width": 230, "height": 200 },
+      "maximumSize": { "width": 600, "height": 1200 },
+      "preferredDockedSize": { "width": 230, "height": 460 },
+      "preferredFloatingSize": { "width": 280, "height": 460 }
+    }
+  ],
+  "requiredPermissions": {
+    "clipboard": "readAndWrite",
+    "localFileSystem": "request"
+  }
+}

@@ -184,3 +184,27 @@ Notas: en A2 y A3 getPixels sobre el documento reabierto falla con "The source c
 ## Criterio para cerrar actualizado
 
 Sigue pendiente: la receta A2 está verificada para IHDR/pHYs, pero falta fidelidad de píxeles y prueba a escala real (4725×5906) antes de cerrar.
+
+## Sexta evidencia del usuario (íntegra, rutas con <USUARIO>)
+
+```
+A1 {method:halfThreshold}: ERROR "NAPI API failure: Number expected"; PNG guardado en gris 8 bits.
+A2 {method:halfThreshold, resolution:300}: OK. PNG 120x80, IHDR depth=1, colorType=0, pHYs 11811 px/m (300 dpi), 2106 bytes. getPixels sobre el Bitmap reabierto: ERROR "The source color space (bitmap) is not supported in getPixels() operation".
+A3: igual que A2 (ahora con resolution=300 en lugar de 72).
+B (sin opciones): ERROR "requiere opciones de conversión".
+BP (batchPlay): "OK" pero el modo siguió en gris 8 bits (no-op).
+A4 escala real: doc 4725x5906 px, 300 ppp, gris 8 bits; patrón por teselas de 1024: 30 putPixels en 33167 ms; conversión 79 ms (resolution 300); saveAs 53 ms; PNG 20642 bytes; IHDR 4725x5906 depth=1 colorType=0; pHYs 11811.
+
+PROBLEMA DEL INFORME: la línea "Fidelidad (Bitmap a grises): 0 de 9600 píxeles distintos" y la columna píxeles_distintos=0 de la tabla también aparecen en A1, B y BP (sin conversión) y en A2 y A3 (getPixels falló). NO son evidencia de fidelidad.
+```
+
+### Análisis
+
+- La receta A2 produce PNG 1-bit a 300 dpi **a escala real**: 4725×5906, IHDR depth=1/colorType=0, pHYs 11811 px/m; conversión 79 ms y `saveAs` 53 ms. [VERIFICADO: evidencia del usuario]
+- La fidelidad de píxeles sigue **NO VERIFICADA**: `getPixels` no admite Bitmap y el `0 de 9600` del informe era un valor por defecto, no una comparación. [VERIFICADO: evidencia del usuario]
+- A1, B y BP no convierten; BP es un no-op silencioso. [VERIFICADO: evidencia]
+- Los 33 s de A4 parecen cálculo JS del patrón, no `putPixels`: el Spike B escribe 30 teselas en ~0,4 s. [SUPUESTO: a medir separando generación de escritura]
+
+## Criterio para cerrar actualizado
+
+Sigue pendiente: falta fidelidad real, idealmente decodificando la base64 del PNG con `pngjs` y comparando contra `pattern.js`.
