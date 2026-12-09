@@ -155,3 +155,32 @@ SPIKE PENDIENTE: pegar este texto en .scratch/screenplus-mvp/issues/01-spike-a-e
 ## Criterio para cerrar
 
 Sigue pendiente hasta que la conversión a Bitmap termine `[OK]`, el IHDR reporte depth=1 y colorType=0, y pHYs sea consistente con 300 dpi.
+
+## Evidencia final del usuario (íntegra, rutas ya sanitizadas)
+
+Photoshop 2025, Windows, documento 120×80 px a 300 ppp, escala de grises 8 bits, patrón escrito con `putPixels`:
+
+```
+variante | conversión | IHDR depth | colorType | dpi pHYs | dif.
+A1 changeMode(BITMAP,{method:halfThreshold})            | ERROR   "NAPI API failure: Number expected" | 8 | 0 | 300 | 0/9600
+A2 {method:halfThreshold, resolution:300} | OK | 1 | 0 | 300 | n/d
+A3 {method:halfThreshold, resolution:72}  | OK | 1 | 0 | 300 | n/d
+B  changeMode(BITMAP) sin opciones | ERROR "requiere opciones de conversión" | 8 | 0 | 300 | 0/9600
+BP batchPlay imageMode/bitmapMode | "OK" PERO el modo siguió en escala de grises, depth 8 | 0 | 300 | 0/9600 (no-op silencioso)
+
+Notas: en A2 y A3 getPixels sobre el documento reabierto falla con "The source color space (bitmap) is not supported in getPixels() operation". En A2 y A3 IHDR = 120x80, depth 1, colorType 0; pHYs = 11811 px/m (300 dpi) también con resolution=72. Tamaño del PNG de 1 bit: 2023 bytes. Tiempos: conversión 27-34 ms, saveAs 15-28 ms. Todas las variantes guardaron en el mismo archivo.
+```
+
+### Análisis
+
+- `resolution` es obligatorio en la práctica: A1 falla sin él y A2/A3 terminan OK; la documentación lista `resolution` con default 72, pero el runtime exige opciones explícitas. [VERIFICADO: evidencia + BitmapConversionOptions de Adobe]
+- La receta A2 (`{method:'halfThreshold', resolution:300}`) produce PNG de 1 bit a 300 dpi: IHDR depth=1, colorType=0, pHYs 11811 px/m. [VERIFICADO: evidencia del usuario]
+- La fidelidad de píxeles **no está verificada**: `getPixels` sobre Bitmap falla con «source color space (bitmap) is not supported». [VERIFICADO: evidencia del usuario]
+- A3 con `resolution:72` también exporta 300 dpi; el valor de `resolution` no afectó el pHYs del PNG en esta prueba. [VERIFICADO: evidencia del usuario]
+- BP es un no-op silencioso: reporta OK pero no convierte. [VERIFICADO: evidencia del usuario]
+- Las ejecuciones sucesivas sobrescribieron el mismo archivo: se corrigió el nombre por variante en la ronda siguiente. [VERIFICADO: evidencia + cambio implementado]
+- Coste: conversión 27–34 ms y `saveAs` 15–28 ms en 120×80; extrapolation a escala real es SUPUESTO. [VERIFICADO: tiempos medidos; SUPUESTO: escala]
+
+## Criterio para cerrar actualizado
+
+Sigue pendiente: la receta A2 está verificada para IHDR/pHYs, pero falta fidelidad de píxeles y prueba a escala real (4725×5906) antes de cerrar.

@@ -10,7 +10,7 @@ const { entrypoints, storage } = require('uxp');
 const fs = require('fs');
 const os = require('os');
 
-const TILE_SIZES_PX = [256, 512, 1024];
+const TILE_SIZES_PX = [256, 512, 1024, 2048, 4096];
 const REPETICIONES = 3;
 const REPETICIONES_CMYK = 1;
 const DEFAULT_COMPONENTS = 3;
@@ -181,11 +181,12 @@ async function barrido(doc, modo, repeticiones, experimental) {
         const lecturasMs = [];
         const escriturasMs = [];
         const deltasBytes = [];
-        let lecturas = 0;
         let costuras = 0;
         let detallesMostrados = false;
 
         for (let repeticion = 1; repeticion <= repeticiones; repeticion++) {
+          // CORRECCIÓN: el contador se reinicia por repetición, no se acumula.
+          let lecturas = 0;
           if (experimental) await escribirProgreso('inicio repeticion', `${sizePx}px rep=${repeticion}`);
           const libreInicio = os.freemem();
           const capaEscritura = await doc.createPixelLayer({
@@ -289,6 +290,16 @@ async function barrido(doc, modo, repeticiones, experimental) {
             `escritura=${fila.escrituraMed.toFixed(1)} ms, delta=${fila.deltaMed} bytes`);
         if (experimental) await escribirProgreso('fin tamano', `${sizePx}px`);
       }
+
+      const inicioCompleta = now();
+      const completa = await readTile(doc, 0, 0, doc.width, doc.height);
+      const msCompleta = now() - inicioCompleta;
+      const bytesPorTesela = TILE_SIZES_PX.map((sizePx) =>
+        `${sizePx}:${sizePx * sizePx * completa.components} B`).join(', ');
+      log(`Lectura completa: ${doc.width}x${doc.height} px en 1 llamada, ${msCompleta.toFixed(1)} ms, ` +
+          `${completa.data.byteLength} bytes, array=${completa.tipoArray}, ` +
+          `libre=${os.freemem()} bytes, bytes/tesela=${bytesPorTesela}`);
+      completa.imageData.dispose();
     } finally {
       await executionContext.hostControl.resumeHistory(suspensionID, true);
     }

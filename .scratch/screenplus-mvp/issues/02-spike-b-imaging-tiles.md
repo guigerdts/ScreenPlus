@@ -104,3 +104,30 @@ Gris 8 bits: OK (resultados anteriores).
 ## Criterio para cerrar actualizado
 
 Sigue pendiente. Se necesita: lectura 16 bits con `Uint16Array`, evidencia CMYK segura o decisión de abandonarla, y medianas en los modos viables. No se marca resuelto.
+
+## Quinta evidencia del usuario (íntegra): RGB 8 bits, medianas de 3 repeticiones
+
+Documento 4725×5906 px, 300 ppp, array `Uint8Array` RGBA:
+
+```
+tesela | lectura_ms | escritura_ms | delta_memoria_bytes
+256    | 6119 | 566 | -329797632
+512    | 1701 | 457 | -116936704
+1024   | 597  | 419 | -126574592
+
+Notas: memoria libre al inicio 2.157 GB de 17.02 GB; los deltas varían entre -823 MB y +833 MB entre repeticiones (erráticos).
+El contador de lecturas es acumulado entre repeticiones (456, 912, 1368): corregirlo. CMYK no se midió (cierra Photoshop; hay un archivo de progreso sin contenido previo). 16 bits no se midió.
+Mediciones previas en gris 8 bits: 1024 px lectura 111 ms, escritura 87 ms.
+```
+
+### Análisis
+
+- Coste por llamada de `getPixels`: 6119/456 ≈ 13,42 ms (256), 1701/120 ≈ 14,18 ms (512) y 597/30 ≈ 19,90 ms (1024). Es aproximadamente constante y domina frente al tamaño de tesela. [VERIFICADO: aritmética sobre la evidencia] El contador acumulado entre repeticiones debe reiniciarse por repetición; se corrige en el plugin. [VERIFICADO: nota del usuario]
+- Los deltas de memoria libre cambian de signo y magnitud (−823 MB a +833 MB) y no son atribuibles al plugin sin heap del proceso. [SUPUESTO]
+- Rendimiento suficiente para el MVP: incluso el peor caso tarda segundos, no minutos. [VERIFICADO: evidencia del usuario]
+- Bytes por tesela: 256²→65.536 B (gris 8), 196.608 B (RGB 8), 262.144 B (CMYK 8) y 131.072 B (gris 16); 512² y 1024² escalan ×4 y ×16 respectivamente. [VERIFICADO: aritmética; SUPUESTO: modos no medidos]
+- CMYK y 16 bits siguen sin medirse: no hay evidencia de seguridad ni de corrección. [VERIFICADO: nota del usuario]
+
+## Criterio para cerrar actualizado
+
+Sigue pendiente; se añadieron 2048, 4096 y lectura completa para ampliar la curva, pero faltan resultados del usuario en gris 8 y RGB 8, además de CMYK/16 bits.

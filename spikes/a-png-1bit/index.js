@@ -10,7 +10,9 @@ const fs = require('fs');
 const WIDTH_PX = 120;
 const HEIGHT_PX = 80;
 const TARGET_DPI = 300;
-const DEFAULT_RESOLUTION_DPI = 72;
+const ANCHO_REAL_PX = 4725;
+const ALTO_REAL_PX = 5906;
+const TILE_REAL_PX = 1024;
 const METROS_POR_PULGADA = 0.0254;
 const BORDER_PX = 2;
 const GRAYSCALE_COMPONENTS = 1;
@@ -46,6 +48,11 @@ function log(texto) {
 
 function errorText(error) {
   return error && error.message ? error.message : String(error);
+}
+
+// VERIFICADO: API estándar de JavaScript; se usa para los tiempos de A4.
+function now() {
+  return Date.now();
 }
 
 function stackText(error) {
@@ -92,11 +99,12 @@ function logOpciones(opciones) {
   });
 }
 
-function opcionesVariante(variante) {
+function opcionesVariante(variante, resolutionDpi) {
   const method = constants.BitmapConversionType.HALFTHRESHOLD;
   if (variante === 'A1') return { method };
-  if (variante === 'A2') return { method, resolution: TARGET_DPI };
-  if (variante === 'A3') return { method, resolution: DEFAULT_RESOLUTION_DPI };
+  // VERIFICADO: A2/A3 necesitan `resolution`; se usa SIEMPRE la del documento.
+  if (variante === 'A2') return { method, resolution: resolutionDpi };
+  if (variante === 'A3') return { method, resolution: resolutionDpi };
   return null;
 }
 
@@ -130,20 +138,33 @@ function logTablaAcumulada() {
   });
 }
 
-// SUPUESTO: patrón conocido y determinista, diseñado para esta sonda.
-function patternValueAt(xPx, yPx) {
+// SUPUESTO: patrón conocido, determinista y con valores SOLO 0 o 255.
+// Incluye bordes, líneas de 1 px, cuadrícula y bloque de punteado regular.
+function patternValueAt(xPx, yPx, anchoPx, altoPx) {
   if (xPx < BORDER_PX || yPx < BORDER_PX ||
-      xPx >= WIDTH_PX - BORDER_PX || yPx >= HEIGHT_PX - BORDER_PX) return BLACK;
+      xPx >= anchoPx - BORDER_PX || yPx >= altoPx - BORDER_PX) return BLACK;
   if (xPx % 16 === 0 || yPx % 12 === 0) return BLACK;
   if (xPx >= 10 && xPx < 30 && yPx >= 10 && yPx < 30) return BLACK;
+  if (xPx >= 40 && xPx < 80 && yPx >= 10 && yPx < 50 && (xPx + yPx) % 8 === 0) return BLACK;
   return WHITE;
 }
 
-function buildPatternBuffer() {
-  const buffer = new Uint8Array(WIDTH_PX * HEIGHT_PX * GRAYSCALE_COMPONENTS);
-  for (let yPx = 0; yPx < HEIGHT_PX; yPx++) {
-    for (let xPx = 0; xPx < WIDTH_PX; xPx++) {
-      buffer[(yPx * WIDTH_PX + xPx) * GRAYSCALE_COMPONENTS] = patternValueAt(xPx, yPx);
+function buildPatternBuffer(anchoPx = WIDTH_PX, altoPx = HEIGHT_PX) {
+  const buffer = new Uint8Array(anchoPx * altoPx * GRAYSCALE_COMPONENTS);
+  for (let yPx = 0; yPx < altoPx; yPx++) {
+    for (let xPx = 0; xPx < anchoPx; xPx++) {
+      buffer[(yPx * anchoPx + xPx) * GRAYSCALE_COMPONENTS] = patternValueAt(xPx, yPx, anchoPx, altoPx);
+    }
+  }
+  return buffer;
+}
+
+function buildPatternTile(xPx, yPx, widthPx, heightPx, anchoPx, altoPx) {
+  const buffer = new Uint8Array(widthPx * heightPx * GRAYSCALE_COMPONENTS);
+  for (let fila = 0; fila < heightPx; fila++) {
+    for (let columna = 0; columna < widthPx; columna++) {
+      buffer[(fila * widthPx + columna) * GRAYSCALE_COMPONENTS] =
+        patternValueAt(xPx + columna, yPx + fila, anchoPx, altoPx);
     }
   }
   return buffer;
@@ -224,10 +245,10 @@ entrypoints.setup({
   panels: { spikeA: { create() { log('Panel Spike A creado.'); } } }
 });
 
-async function guardarJuntoA(entry) {
+async function guardarJuntoA(entry, sufijo = ultimaVariante) {
   // SUPUESTO: File.parent no apareció en la documentación consultada;
   // si no existe, se usa el selector de archivo como respaldo.
-  const nombre = 'screenplus-spike-a-resultados.txt';
+  const nombre = `screenplus-spike-a-${sufijo}-resultados.txt`;
   try {
     if (entry.parent && typeof entry.parent.createFile === 'function') {
       const archivo = await entry.parent.createFile(nombre, { overwrite: true });
@@ -244,6 +265,39 @@ async function guardarJuntoA(entry) {
     log(`Resultados guardados: ${archivo.nativePath}`);
   } catch (error) {
     log(`ERROR al guardar resultados automáticos: ${errorText(error)}`);
+  }
+}
+
+// SUPUESTO: no hay GrayscaleConversionOptions documentada; se intenta sin opciones
+// y se registra el error si Photoshop exige parámetros de conversión.
+async function verificarFidelidad(doc, patron, anchoPx, altoPx) {
+  try {
+    const copia = await doc.duplicate('screenplus-spike-a-fidelidad');
+    try {
+      await copia.changeMode(constants.ChangeMode.GRAYSCALE);
+      const resultado = await imaging.getPixels({
+        documentID: copia.id,
+        sourceBounds: { left: 0, top: 0, width: anchoPx, height: altoPx },
+        componentSize: 8,
+      });
+      const pixeles = await resultado.imageData.getData({ chunky: true });
+      let distintos = 0;
+      for (let i = 0; i < patron.length; i++) {
+        if (pixeles[i] !== patron[i]) distintos++;
+      }
+      ultimosDistintos = distintos;
+      log(`Fidelidad (Bitmap→grises): ${distintos} de ${patron.length} píxeles distintos`);
+    } finally {
+      try {
+        await copia.close(constants.SaveOptions.DONOTSAVECHANGES);
+      } catch (error) {
+        log(`Aviso al cerrar copia de fidelidad: ${errorText(error)}`);
+      }
+    }
+  } catch (error) {
+    ultimosDistintos = null;
+    log(`Fidelidad NO verificable: ${errorText(error)}`);
+    log('Vía alternativa propuesta: decodificar el PNG con librería de desarrollo (ticket 16) y comparar contra el patrón.');
   }
 }
 
@@ -291,6 +345,8 @@ document.getElementById('save').addEventListener('click', async () => {
   if (boton) boton.addEventListener('click', () => ejecutar(variante));
 });
 
+document.getElementById('runA4').addEventListener('click', () => ejecutarEscalaReal());
+
 async function ejecutar(variante) {
   resultados = [];
   ultimoPng = null;
@@ -302,7 +358,7 @@ async function ejecutar(variante) {
   log(valorSimple('BitmapConversionType.HALFTHRESHOLD', constants.BitmapConversionType.HALFTHRESHOLD));
 
   const seleccion = await paso('seleccionar archivo de salida', async () => {
-    return storage.localFileSystem.getFileForSaving('screenplus-spike-a.png');
+    return storage.localFileSystem.getFileForSaving(`screenplus-spike-a-${variante}.png`);
   });
   if (!seleccion.ok) {
     resumen();
@@ -375,7 +431,7 @@ async function ejecutar(variante) {
         ]);
       }
 
-      const opciones = opcionesVariante(variante);
+      const opciones = opcionesVariante(variante, doc.resolution);
       await paso(`convertir a Bitmap (variante ${variante})`, async () => {
         if (variante === 'BP') {
           // SUPUESTO: la forma exacta del descriptor imageMode no está documentada;
@@ -431,6 +487,8 @@ async function ejecutar(variante) {
           valorNumerico('componentSize', 8),
         ]);
       }
+
+      await verificarFidelidad(doc, patron, WIDTH_PX, HEIGHT_PX);
       } finally {
         await executionContext.hostControl.resumeHistory(suspensionID, true);
       }
@@ -477,4 +535,100 @@ async function ejecutar(variante) {
   else historialVariantes.push(fila);
   logTablaAcumulada();
   await guardarJuntoA(entry);
+}
+
+async function ejecutarEscalaReal() {
+  if (lines.length) log('\n=== Nueva ejecución ===');
+  log('A4 escala real — patrón por teselas de 1024 px');
+  try {
+    const entry = await storage.localFileSystem.getFileForSaving('screenplus-spike-a-A4.png');
+    if (!entry) {
+      log('Archivo de salida cancelado.');
+      return;
+    }
+    await core.executeAsModal(async (executionContext) => {
+      const inicioTotal = now();
+      const doc = await app.documents.add({
+        width: ANCHO_REAL_PX,
+        height: ALTO_REAL_PX,
+        resolution: TARGET_DPI,
+        mode: constants.NewDocumentMode.GRAYSCALE,
+        fill: constants.DocumentFill.WHITE,
+      });
+      const suspensionID = executionContext.hostControl.suspendHistory({
+        documentID: doc.id,
+        name: 'ScreenPlus Spike A4 escala real',
+      });
+      try {
+        const inicioPatron = now();
+        let escrituras = 0;
+        for (let yPx = 0; yPx < doc.height; yPx += TILE_REAL_PX) {
+          for (let xPx = 0; xPx < doc.width; xPx += TILE_REAL_PX) {
+            const widthPx = Math.min(TILE_REAL_PX, doc.width - xPx);
+            const heightPx = Math.min(TILE_REAL_PX, doc.height - yPx);
+            const buffer = buildPatternTile(xPx, yPx, widthPx, heightPx, doc.width, doc.height);
+            const imageData = await imaging.createImageDataFromBuffer(buffer, {
+              width: widthPx,
+              height: heightPx,
+              components: GRAYSCALE_COMPONENTS,
+              chunky: true,
+              colorSpace: 'Grayscale',
+              colorProfile: 'Gray Gamma 2.2',
+            });
+            await imaging.putPixels({
+              documentID: doc.id,
+              layerID: doc.activeLayers[0].id,
+              imageData,
+              replace: true,
+              targetBounds: { left: xPx, top: yPx },
+            });
+            imageData.dispose();
+            escrituras++;
+          }
+        }
+        log(`Patrón por teselas: ${escrituras} putPixels, ${(now() - inicioPatron).toFixed(1)} ms`);
+
+        const inicioConversion = now();
+        await doc.changeMode(constants.ChangeMode.BITMAP, {
+          method: constants.BitmapConversionType.HALFTHRESHOLD,
+          resolution: doc.resolution,
+        });
+        log(`Conversión a Bitmap: ${(now() - inicioConversion).toFixed(1)} ms, resolución usada=${doc.resolution} dpi`);
+
+        const inicioSave = now();
+        await doc.saveAs.png(entry, {}, true);
+        log(`saveAs.png: ${(now() - inicioSave).toFixed(1)} ms`);
+        log(`Tiempo total dentro de modal: ${(now() - inicioTotal).toFixed(1)} ms`);
+      } finally {
+        await executionContext.hostControl.resumeHistory(suspensionID, true);
+      }
+    }, { commandName: 'ScreenPlus Spike A4 escala real' });
+
+    const bytes = await entry.read({ format: storage.formats.binary });
+    ultimoPng = describePng(bytes);
+    log(valorNumerico('bytes PNG', bytes.byteLength));
+    logPng(ultimoPng);
+    log('Fidelidad a escala real: NO verificada; getPixels no admite Bitmap.');
+    const ihdr = ultimoPng && ultimoPng.ihdr;
+    const phys = ultimoPng && ultimoPng.phys;
+    const dpi = phys && phys.unidad === 1 && Number.isFinite(phys.xPxPorM)
+      ? Math.round(phys.xPxPorM * METROS_POR_PULGADA)
+      : 'no disponible';
+    const fila = {
+      variante: 'A4',
+      conversion: 'OK',
+      profundidadBits: ihdr ? ihdr.profundidadBits : 'no disponible',
+      tipoColor: ihdr ? ihdr.tipoColor : 'no disponible',
+      dpi,
+      distintos: 'no verificado',
+    };
+    const indice = historialVariantes.findIndex((entrada) => entrada.variante === 'A4');
+    if (indice >= 0) historialVariantes[indice] = fila;
+    else historialVariantes.push(fila);
+    logTablaAcumulada();
+    await guardarJuntoA(entry, 'A4');
+  } catch (error) {
+    log(`ERROR A4 escala real: ${errorText(error)}`);
+    log(`   stack: ${stackText(error)}`);
+  }
 }
